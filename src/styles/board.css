@@ -108,18 +108,18 @@ html.skm-board-vanoce .cg-wrap piece.white {
 
 /*
  * Masopust board (season "masopust"): warm yellow light squares, soft violet dark squares.
- * Move dots in deep violet, selection and last move in warm orange.
+ * Move dots near-black brown (violet ones vanish on the dark squares), selection and last move warm orange.
  */
 html.skm-board-masopust .cg-wrap {
   --board-light: #f6e9c3;
   --board-dark: #8a6aa8;
 }
 html.skm-board-masopust cg-board square.move-dest {
-  background: radial-gradient(rgba(60, 20, 90, 0.6) 22%, #0000 0, #0000 0);
+  background: radial-gradient(rgba(35, 15, 10, 0.72) 22%, #0000 0, #0000 0);
 }
 html.skm-board-masopust cg-board square.move-dest.oc,
 html.skm-board-masopust cg-board square.oc.move-dest {
-  background: radial-gradient(transparent 0%, transparent 80%, rgba(60, 20, 90, 0.6) 80%);
+  background: radial-gradient(transparent 0%, transparent 78%, rgba(35, 15, 10, 0.72) 78%);
 }
 html.skm-board-masopust cg-board square.selected {
   background-color: rgba(240, 140, 40, 0.55);

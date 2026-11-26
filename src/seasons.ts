@@ -166,8 +166,9 @@ export function parseSeasons(raw: unknown): SeasonDef[] {
 
 /**
  * `?datum=RRRR-MM-DD` pretends today is that day; `?sezona=<id>` opens that season whatever
- * the date. Read once from the URL and kept in sessionStorage (one tab only, never the
- * family's stored game); an empty value (`?datum=` / `?sezona=`) clears it.
+ * the date. Read once from the URL and kept in sessionStorage (one tab only); while it is
+ * active the app keeps character choices in the tab too (main.ts `tabOnlyStorage`), so the
+ * family's stored game is untouched. An empty value (`?datum=` / `?sezona=`) clears it.
  */
 export interface SeasonOverride {
   date: Day | null;
@@ -201,7 +202,11 @@ export function readSeasonOverride(search: string, session: Storage | null): Sea
     // unreadable storage or JSON: no stored override
   }
   const next: SeasonOverride = { ...stored };
-  if (params.has('datum')) next.date = parseIsoDay(params.get('datum') ?? '');
+  if (params.has('datum')) {
+    const raw = params.get('datum') ?? '';
+    next.date = parseIsoDay(raw);
+    if (raw !== '' && next.date === null) console.warn(`?datum=${raw.slice(0, 20)} is not a date (RRRR-MM-DD); test date cleared`);
+  }
   if (params.has('sezona')) {
     const s = params.get('sezona') ?? '';
     next.season = ID.test(s) ? s : null;

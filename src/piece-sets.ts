@@ -162,17 +162,22 @@ export const FAMILY_STORAGE_KEY = 'skm.pieceFamily';
 export const ANIMAL_STORAGE_KEY = 'skm.animal';
 export const OPPONENT_STORAGE_KEY = 'skm.opponent';
 export const COLOR_STORAGE_KEY = 'skm.color';
-/** 'on' = the seasonal theme (default), 'off' = standard; one switch for whichever season is open. */
+/**
+ * Per-season keys, `<base>.<season id>` (e.g. `skm.animal.season.masopust`): each season keeps its own
+ * on/off ('on' = seasonal theme, the default; 'off' = standard) and its own player and opponent choice,
+ * so a pick returns with its season next year. The standard keys above stay the standard theme's.
+ */
 export const SEASON_STORAGE_KEY = 'skm.season';
-/** The seasonal theme remembers its own player and opponent choice (the standard keys above stay the standard theme's). */
 export const SEASON_ANIMAL_STORAGE_KEY = 'skm.animal.season';
 export const SEASON_OPPONENT_STORAGE_KEY = 'skm.opponent.season';
-/** Christmas-only keys of the first seasonal switch, read as a fallback while the generic key is unset. */
-const LEGACY_SEASON_KEYS: Readonly<Record<string, string>> = {
+/** Christmas keys of the first seasonal switch, read for "vanoce" while its own key is unset. */
+const LEGACY_CHRISTMAS_KEYS: Readonly<Record<string, string>> = {
   [SEASON_STORAGE_KEY]: 'skm.christmas',
   [SEASON_ANIMAL_STORAGE_KEY]: 'skm.animal.xmas',
   [SEASON_OPPONENT_STORAGE_KEY]: 'skm.opponent.xmas',
 };
+/** The only season of the earlier `{from, to}` animals.json entries (see validateAnimal). */
+const LEGACY_SEASON_ID = 'vanoce';
 /** <html> class that switches the board to a season's palette (see board.css). */
 export const seasonBoardClass = (seasonId: string): string => `skm-board-${seasonId}`;
 /** Pre-5A key; migrated to the family key once and removed. */
@@ -212,7 +217,9 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
   let opponent: string | null = null; // the drawn/chosen opponent of the current game
   let forcedOpponent: string | null = null; // campaign: overrides the preference while set
   let appliedPairSet: PieceSet | null = null;
-  let seasonOn = readSeasonKey(opts.storage, SEASON_STORAGE_KEY) !== 'off'; // stored choice, default on
+  const seasonId = season?.id ?? '';
+  const sKey = (base: string): string => `${base}.${seasonId}`;
+  let seasonOn = readSeasonKey(opts.storage, SEASON_STORAGE_KEY, seasonId) !== 'off'; // stored choice, default on
 
   const family = (): PieceFamily | null => families.find((f) => f.id === familyId) ?? null;
   const library = (): AnimalLibrary | null => family()?.library ?? null;
@@ -325,7 +332,7 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
   if (families.length > 0) {
     const stored = readFamily(opts.storage, families);
     familyId = stored.familyId ?? families[0].id;
-    readThemePreferences(opts.storage, families, stored.legacyAnimal, preferredAnimal, preferredOpponent);
+    readThemePreferences(opts.storage, families, stored.legacyAnimal, seasonId, preferredAnimal, preferredOpponent);
     animal = preferredAnimal.standard;
     colorPreference = readColor(opts.storage);
     apply();
@@ -359,7 +366,7 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
     setTheme(next: Theme, gameRunning = false): void {
       if (!hasSeasonal()) return;
       seasonOn = next === 'season';
-      writeStored(opts.storage, SEASON_STORAGE_KEY, seasonOn ? 'on' : 'off');
+      writeStored(opts.storage, sKey(SEASON_STORAGE_KEY), seasonOn ? 'on' : 'off');
       appliedPairSet = null; // force the board colours to be re-applied
       deferCharacters = gameRunning;
       apply();
@@ -409,13 +416,13 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
       if (random) {
         redrawPlayer = true;
         apply(); // draws the character now (view-only until the next game, like any choice)
-        writeStored(opts.storage, SEASON_ANIMAL_STORAGE_KEY, id);
+        writeStored(opts.storage, sKey(SEASON_ANIMAL_STORAGE_KEY), id);
         return;
       }
       animal = id;
       if (opponent === id && preferredOpponent[t] === 'random') opponent = pickOpponent(); // never mirror by accident
       apply();
-      writeStored(opts.storage, t === 'season' ? SEASON_ANIMAL_STORAGE_KEY : ANIMAL_STORAGE_KEY, id);
+      writeStored(opts.storage, t === 'season' ? sKey(SEASON_ANIMAL_STORAGE_KEY) : ANIMAL_STORAGE_KEY, id);
     },
     setOpponentPreference(pref: OpponentPreference): void {
       if (pref !== 'random' && !findAnimal(pref)) {
@@ -427,7 +434,7 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
       if (pref !== 'random') opponent = pref; // an explicit choice applies at once (view-only)
       if (pref === animal && preferredAnimal[t] === 'random') redrawPlayer = true; // a random player never mirrors it
       apply();
-      writeStored(opts.storage, t === 'season' ? SEASON_OPPONENT_STORAGE_KEY : OPPONENT_STORAGE_KEY, pref);
+      writeStored(opts.storage, t === 'season' ? sKey(SEASON_OPPONENT_STORAGE_KEY) : OPPONENT_STORAGE_KEY, pref);
     },
     setColorPreference(pref: ColorPreference): void {
       colorPreference = pref;
@@ -654,10 +661,17 @@ function validateAnimal(entry: unknown): Animal | null {
     if (!Array.isArray(e.levels) || e.levels.length !== 6 || !e.levels.every((l) => typeof l === 'string' && l.length > 0)) return null;
     levels = e.levels as string[];
   }
+  // `seasonId` names the season in seasons.json. `season` is the earlier `{from, to}` window, kept in
+  // animals.json so an installed app still on the previous shell (the service worker refreshes
+  // /piece-sets/ before the shell reloads) keeps reading the file; alone it means Christmas.
   let season: string | null = null;
-  if ('season' in e) {
-    if (typeof e.season !== 'string' || !ID_PATTERN.test(e.season)) return null; // a season id from seasons.json
-    season = e.season;
+  if ('seasonId' in e) {
+    if (typeof e.seasonId !== 'string' || !ID_PATTERN.test(e.seasonId)) return null;
+    season = e.seasonId;
+  } else if ('season' in e) {
+    const sn = e.season as Record<string, unknown> | null;
+    if (typeof sn !== 'object' || sn === null || typeof sn.from !== 'string' || typeof sn.to !== 'string') return null;
+    season = LEGACY_SEASON_ID;
   }
   const placeholder = e.placeholder === true;
   return { id: e.id, name: e.name as string, za: e.za as string, sound: e.sound as string, hurt: e.hurt as string, levels, season, placeholder };
@@ -737,8 +751,8 @@ function readFamily(storage: Storage | null, families: readonly PieceFamily[]): 
 
 /**
  * Fills the per-theme preferences from storage. The standard slot (`skm.animal`, `skm.opponent`)
- * stays the standard theme's; the seasonal theme has its own keys (`skm.animal.season`, falling back to
- * the first switch's `skm.animal.xmas`). A seasonal character found in a standard key comes from the
+ * stays the standard theme's; each season has its own keys (`skm.animal.season.<id>`; Christmas falls
+ * back to the first switch's `skm.animal.xmas`). A seasonal character found in a standard key comes from the
  * earlier on/off switch (it was the Christmas choice): it moves to the seasonal slot unless that is
  * already set, and the standard slot falls back to its default. Unknown ids (e.g. another season's
  * character) fall back to the defaults in memory only; storage is untouched, so the pick returns
@@ -748,6 +762,7 @@ function readThemePreferences(
   storage: Storage | null,
   families: readonly PieceFamily[],
   legacyAnimal: string | null,
+  seasonId: string,
   animals: Record<Theme, string>,
   opponents: Record<Theme, OpponentPreference>,
 ): void {
@@ -759,28 +774,28 @@ function readThemePreferences(
       if (a.season !== null) seasonal.add(a.id);
     }
   }
-  const read = (key: string): string | null => {
-    const v = readSeasonKey(storage, key);
+  const read = (key: string, sid: string | null): string | null => {
+    const v = sid === null ? readStoredRaw(storage, key) : readSeasonKey(storage, key, sid);
     if (v === null) return null;
     if (v === 'random' || known.has(v)) return v;
     console.warn(`Stored value "${v.slice(0, 40)}" in ${key} is unknown; using the default`);
     return null;
   };
-  const stdAnimal = read(ANIMAL_STORAGE_KEY) ?? legacyAnimal;
-  const seasonAnimal = read(SEASON_ANIMAL_STORAGE_KEY);
+  const stdAnimal = read(ANIMAL_STORAGE_KEY, null) ?? legacyAnimal;
+  const seasonAnimal = read(SEASON_ANIMAL_STORAGE_KEY, seasonId);
   if (stdAnimal !== null && stdAnimal !== 'random' && !seasonal.has(stdAnimal)) animals.standard = stdAnimal;
   else if (stdAnimal !== null && seasonal.has(stdAnimal) && seasonAnimal === null) {
     animals.season = stdAnimal;
-    writeStored(storage, SEASON_ANIMAL_STORAGE_KEY, stdAnimal);
+    writeStored(storage, `${SEASON_ANIMAL_STORAGE_KEY}.${seasonId}`, stdAnimal);
   }
   if (seasonAnimal !== null && (seasonAnimal === 'random' || seasonal.has(seasonAnimal))) animals.season = seasonAnimal;
 
-  const stdOpp = read(OPPONENT_STORAGE_KEY);
-  const seasonOpp = read(SEASON_OPPONENT_STORAGE_KEY);
+  const stdOpp = read(OPPONENT_STORAGE_KEY, null);
+  const seasonOpp = read(SEASON_OPPONENT_STORAGE_KEY, seasonId);
   if (stdOpp !== null && !seasonal.has(stdOpp)) opponents.standard = stdOpp;
   else if (stdOpp !== null && seasonOpp === null) {
     opponents.season = stdOpp;
-    writeStored(storage, SEASON_OPPONENT_STORAGE_KEY, stdOpp);
+    writeStored(storage, `${SEASON_OPPONENT_STORAGE_KEY}.${seasonId}`, stdOpp);
   }
   if (seasonOpp !== null && (seasonOpp === 'random' || seasonal.has(seasonOpp))) opponents.season = seasonOpp;
 }
@@ -793,10 +808,10 @@ function readColor(storage: Storage | null): ColorPreference {
   return 'random';
 }
 
-/** A stored value; the generic seasonal keys fall back to their Christmas-only predecessors. */
-function readSeasonKey(storage: Storage | null, key: string): string | null {
-  const value = readStoredRaw(storage, key);
-  const legacy = LEGACY_SEASON_KEYS[key];
+/** A season's stored value (`<base>.<season id>`); Christmas falls back to the first switch's keys. */
+function readSeasonKey(storage: Storage | null, base: string, seasonId: string): string | null {
+  const value = readStoredRaw(storage, `${base}.${seasonId}`);
+  const legacy = seasonId === LEGACY_SEASON_ID ? LEGACY_CHRISTMAS_KEYS[base] : undefined;
   return value === null && legacy ? readStoredRaw(storage, legacy) : value;
 }
 

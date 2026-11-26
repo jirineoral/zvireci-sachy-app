@@ -382,18 +382,35 @@ const seasonTest = overrideLabel(seasonOverride);
 if (seasonTest !== null) {
   const strip = document.createElement('div');
   strip.className = 'season-test-strip';
-  strip.textContent = `${seasonTest} · zrušíš přes ?datum=&sezona=`;
+  strip.textContent = `${seasonTest} · volby se neukládají`;
+  strip.title = 'Zrušíš přes ?datum=&sezona=';
   document.body.prepend(strip);
 }
-async function loadSeason(): Promise<SeasonDef | null> {
+/** The season to offer; `fromOverride`: the test override picked it (placeholder art may show). */
+async function loadSeason(): Promise<{ season: SeasonDef | null; fromOverride: boolean }> {
   try {
     const response = await fetch(`${import.meta.env.BASE_URL}piece-sets/seasons.json`, { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return pickSeason(parseSeasons(await response.json()), new Date(), seasonOverride, __DEV_SITE__);
+    const seasons = parseSeasons(await response.json());
+    const season = pickSeason(seasons, new Date(), seasonOverride, __DEV_SITE__);
+    const forced = season !== null && seasonOverride.season === season.id;
+    const dated = season !== null && seasonOverride.date !== null && seasonOverride.season === null;
+    return { season, fromOverride: forced || dated };
   } catch (err) {
     console.error('Season table could not be loaded; standard content only', err);
-    return null;
+    return { season: null, fromOverride: false };
   }
+}
+
+/** Reads this tab's test values first, then the real ones; writes only to this tab (sessionStorage). */
+function tabOnlyStorage(local: Storage | null, session: Storage | null): Storage | null {
+  if (session === null) return null; // nowhere to keep test values: keep nothing
+  const prefix = 'skm.test:';
+  return {
+    getItem: (key: string) => session.getItem(prefix + key) ?? local?.getItem(key) ?? null,
+    setItem: (key: string, value: string) => session.setItem(prefix + key, value),
+    removeItem: (key: string) => session.removeItem(prefix + key),
+  } as Storage;
 }
 
 /** A short burst of CSS confetti over the page (at most 30 pieces; none with reduced motion). */
@@ -467,7 +484,7 @@ function announcement(): Announcement {
   const step = campaignOpponent && campaignState ? campaignStep(campaignState, manager.allAnimals, manager.campaignPlayer, campaignOpponent) : null;
   if (step) return { line1, line2: `soupeř ${step.index + 1} z ${step.total}` };
   // The owl greets in the seasonal theme (the campaign plays ordinary characters: no greeting there).
-  const greetings = manager.theme === 'season' ? (manager.season?.greetings ?? []) : [];
+  const greetings = manager.theme === 'season' && !campaignOpponent ? (manager.season?.greetings ?? []) : [];
   return greetings.length > 0 ? { line1, line2: greetings[Math.floor(Math.random() * greetings.length)] } : { line1 };
 }
 
@@ -718,8 +735,10 @@ void openUserSetStore()
       return [];
     });
     await uiVersion.done; // the colour default of a new user is written before it is read
-    const season = await loadSeason();
-    const manager = await initPieceSets({ baseUrl: import.meta.env.BASE_URL, boardEl, storage: safeLocalStorage(), userSets, season, allowPlaceholders: seasonTest !== null });
+    const { season, fromOverride } = await loadSeason();
+    // Under a test override the character choices stay in this tab: the family's stored game is untouched.
+    const storage = seasonTest !== null ? tabOnlyStorage(safeLocalStorage(), safeSessionStorage()) : safeLocalStorage();
+    const manager = await initPieceSets({ baseUrl: import.meta.env.BASE_URL, boardEl, storage, userSets, season, allowPlaceholders: fromOverride });
     pieceSets = manager;
     const rerender = wirePieceSetSelects(manager);
     wireCampaign(manager, rerender);

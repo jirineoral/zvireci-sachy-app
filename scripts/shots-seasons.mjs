@@ -58,6 +58,21 @@ for (const c of cases) {
   await context.close();
 }
 
+// Move dots on the violet board: the knight on g1 selected (white below).
+{
+  const { page, context } = await newPage(browser, 'desktop', { date: '2026-10-15', local: { 'skm.color': 'w' } });
+  await ready(page, `${server.url}?datum=2027-02-05`);
+  await page.click('.board-start');
+  await page.waitForSelector('.announce', { state: 'hidden', timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(800);
+  const box = await page.locator('cg-board').boundingBox();
+  const sq = box.width / 8;
+  await page.mouse.click(box.x + sq * 6.5, box.y + sq * 7.5); // g1
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: join(outDir, '8-masopust-move-dots.png'), clip: { x: box.x - 10, y: box.y - 10, width: box.width + 20, height: box.height + 20 } });
+  await context.close();
+}
+
 await browser.close();
 await server.close?.();
 console.log(`screenshots in ${outDir}`);

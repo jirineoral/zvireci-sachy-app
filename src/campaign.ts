@@ -40,7 +40,7 @@ export function defaultCampaign(animals: readonly Animal[]): CampaignState {
 }
 
 /**
- * Ids that take part in the campaign: seasonal characters (Christmas) stay out, so the
+ * Ids that take part in the campaign: seasonal characters (any season) stay out, so the
  * ladder, its final boss and the stored progress do not change with the calendar.
  */
 function campaignIds(animals: readonly Animal[]): Set<string> {

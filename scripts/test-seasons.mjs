@@ -112,6 +112,8 @@ eq(S.activeSeason(table, at('2027-02-05'))?.id ?? null, 'masopust', 'Masopust on
 eq(S.currentOrNextSeason(table, at('2026-11-26'))?.id ?? null, 'vanoce', 'next after 26 Nov is Christmas');
 eq(S.currentOrNextSeason(table, at('2027-01-07'))?.id ?? null, 'masopust', 'next after 7 Jan is Masopust');
 eq(S.currentOrNextSeason(table, at('2027-02-10'))?.id ?? null, 'vanoce', 'next after Masopust is Christmas (table has two seasons)');
+eq(S.currentOrNextSeason(table, at('2026-12-31'))?.id ?? null, 'vanoce', '31 Dec is inside Christmas');
+eq(S.currentOrNextSeason(table, at('2029-01-07'))?.id ?? null, 'masopust', '7 Jan 2029: Masopust starts 30 Jan of the same year');
 
 // --- the windows never overlap (1900..2099), with each other or across years ---
 for (let y = 1900; y <= 2099; y++) {
@@ -176,8 +178,14 @@ eq(S.pickSeason(table, at('2027-03-15'), { date: { y: 2027, m: 3, d: 15 }, seaso
 // --- animals.json refers to known seasons only ---
 const animals = JSON.parse(readFileSync(join(root, 'public/piece-sets/animals/animals.json'), 'utf8')).animals;
 const ids = new Set(table.map((s) => s.id));
-for (const a of animals) if ('season' in a) eq(ids.has(a.season), true, `animals.json: ${a.id} season "${a.season}" is in seasons.json`);
-eq(animals.filter((a) => a.season === 'masopust').map((a) => a.id), ['koblizci', 'medvedi', 'kominici', 'kobyly', 'sasci'], 'five Masopust characters');
+for (const a of animals) {
+  if (!('season' in a) && !('seasonId' in a)) continue;
+  eq(ids.has(a.seasonId), true, `animals.json: ${a.id} seasonId "${a.seasonId}" is in seasons.json`);
+  // The previous shell reads only the {from, to} window: Christmas keeps its real one, other seasons a day that never comes.
+  const legacy = a.seasonId === 'vanoce' ? { from: '12-01', to: '01-06' } : { from: '02-30', to: '02-30' };
+  eq(a.season, legacy, `animals.json: ${a.id} keeps the window the previous shell understands`);
+}
+eq(animals.filter((a) => a.seasonId === 'masopust').map((a) => a.id), ['koblizci', 'medvedi', 'kominici', 'kobyly', 'sasci'], 'five Masopust characters');
 
 if (failures > 0) {
   console.error(`${failures} of ${count} season checks failed`);

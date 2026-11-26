@@ -6,6 +6,7 @@ import './styles/intro.css';
 import { createEngine, type Engine } from './engine';
 import { GameController } from './game-controller';
 import { initPieceSets, type ColorPreference, type PieceSetManager } from './piece-sets';
+import { overrideLabel, parseSeasons, pickSeason, readSeasonOverride, type SeasonDef } from './seasons';
 import { setDifficultyLabels } from './ui/controls';
 import { buildUserSetsDialog } from './ui/user-sets-dialog';
 import { openUserSetStore } from './user-sets';
@@ -68,7 +69,8 @@ app.innerHTML = `
     <details class="settings" open>
       <summary>⚙ Nastavení</summary>
       <div class="controls">
-        <label class="christmas-setting" hidden><span><span aria-hidden="true">🎄</span> Vánoce</span> <input type="checkbox" role="switch" class="christmas switch" /></label>
+        <label class="season-setting" hidden><span><span class="season-emoji" aria-hidden="true"></span> <span class="season-name"></span></span> <input type="checkbox" role="switch" class="season-switch switch" /></label>
+        <p class="season-note" hidden></p>
         <label>Hraju za <select class="animal"></select></label>
         <label>Soupeř <select class="opponent"></select></label>
         <label>Barva <select class="side"></select></label>
@@ -263,7 +265,10 @@ controller = new GameController(
       endgamePanel.onGameRecord(record);
       if (record.humanColor !== null && record.result !== '*') {
         if (record.result === '1/2-1/2') play('loss', 0.7); // a draw: same gentle cue as a loss, never a fanfare
-        else if ((record.result === '1-0') === (record.humanColor === 'w')) play('win');
+        else if ((record.result === '1-0') === (record.humanColor === 'w')) {
+          play('win');
+          if (pieceSets?.theme === 'season' && pieceSets.season?.confetti && record.mode !== 'campaign') throwConfetti();
+        }
         else play('loss');
       }
     },
@@ -370,6 +375,49 @@ if (__DEV_SITE__) {
   document.title = `[DEV] ${document.title}`;
   document.documentElement.classList.add('dev-site');
 }
+// Seasons (IDEA-79): `?datum=RRRR-MM-DD` / `?sezona=<id>` test the seasonal content out of its
+// window (this tab only, sessionStorage); a visible strip says the date is not real.
+const seasonOverride = readSeasonOverride(location.search, safeSessionStorage());
+const seasonTest = overrideLabel(seasonOverride);
+if (seasonTest !== null) {
+  const strip = document.createElement('div');
+  strip.className = 'season-test-strip';
+  strip.textContent = `${seasonTest} · zrušíš přes ?datum=&sezona=`;
+  document.body.prepend(strip);
+}
+async function loadSeason(): Promise<SeasonDef | null> {
+  try {
+    const response = await fetch(`${import.meta.env.BASE_URL}piece-sets/seasons.json`, { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return pickSeason(parseSeasons(await response.json()), new Date(), seasonOverride, __DEV_SITE__);
+  } catch (err) {
+    console.error('Season table could not be loaded; standard content only', err);
+    return null;
+  }
+}
+
+/** A short burst of CSS confetti over the page (at most 30 pieces; none with reduced motion). */
+function throwConfetti(): void {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  document.querySelector('.confetti')?.remove();
+  const layer = document.createElement('div');
+  layer.className = 'confetti';
+  layer.setAttribute('aria-hidden', 'true');
+  const colors = ['#e94f37', '#f6c445', '#4f9de9', '#7bc96f', '#b46fd6', '#ff8fb1'];
+  for (let i = 0; i < 30; i++) {
+    const bit = document.createElement('i');
+    bit.style.left = `${Math.random() * 100}%`;
+    bit.style.background = colors[i % colors.length];
+    bit.style.animationDelay = `${Math.random() * 0.6}s`;
+    bit.style.animationDuration = `${2.2 + Math.random() * 1.4}s`;
+    bit.style.setProperty('--drift', `${Math.round((Math.random() - 0.5) * 160)}px`);
+    bit.style.setProperty('--spin', `${Math.round(360 + Math.random() * 720)}deg`);
+    layer.appendChild(bit);
+  }
+  document.body.appendChild(layer);
+  window.setTimeout(() => layer.remove(), 4500);
+}
+
 feedbackLink.href = `${FEEDBACK_FORM}?usp=pp_url&${FEEDBACK_VERSION_FIELD}=${encodeURIComponent(`${__BUILD_STAMP__} · ${deviceStamp()}`)}`;
 function deviceStamp(): string {
   const ua = navigator.userAgent;
@@ -417,7 +465,10 @@ function announcement(): Announcement {
   const them = manager.animalOf(manager.humanColor === 'w' ? 'b' : 'w')?.name ?? '?';
   const line1 = `${me} vs. ${them}`.toLocaleUpperCase('cs-CZ');
   const step = campaignOpponent && campaignState ? campaignStep(campaignState, manager.allAnimals, manager.campaignPlayer, campaignOpponent) : null;
-  return step ? { line1, line2: `soupeř ${step.index + 1} z ${step.total}` } : { line1 };
+  if (step) return { line1, line2: `soupeř ${step.index + 1} z ${step.total}` };
+  // The owl greets in the seasonal theme (the campaign plays ordinary characters: no greeting there).
+  const greetings = manager.theme === 'season' ? (manager.season?.greetings ?? []) : [];
+  return greetings.length > 0 ? { line1, line2: greetings[Math.floor(Math.random() * greetings.length)] } : { line1 };
 }
 
 // Puzzles (Phase 10): the panel loads the CC0 subset on first use.
@@ -667,7 +718,8 @@ void openUserSetStore()
       return [];
     });
     await uiVersion.done; // the colour default of a new user is written before it is read
-    const manager = await initPieceSets({ baseUrl: import.meta.env.BASE_URL, boardEl, storage: safeLocalStorage(), userSets });
+    const season = await loadSeason();
+    const manager = await initPieceSets({ baseUrl: import.meta.env.BASE_URL, boardEl, storage: safeLocalStorage(), userSets, season, allowPlaceholders: seasonTest !== null });
     pieceSets = manager;
     const rerender = wirePieceSetSelects(manager);
     wireCampaign(manager, rerender);
@@ -747,8 +799,8 @@ function wirePieceSetSelects(manager: PieceSetManager): () => void {
       const runningCharacter = manager.animals.some((a) => a.id === manager.animal) ? undefined : manager.allAnimals.find((a) => a.id === manager.animal);
       animalSelect.replaceChildren(
         ...(runningCharacter ? [Object.assign(new Option(runningCharacter.za, runningCharacter.id), { disabled: true })] : []),
-        // The Christmas theme offers a random player character (a new draw every game; the matchup line names it).
-        ...(manager.theme === 'christmas' ? [new Option('náhodně', 'random')] : []),
+        // The seasonal theme offers a random player character (a new draw every game; the matchup line names it).
+        ...(manager.theme === 'season' ? [new Option('náhodně', 'random')] : []),
         ...manager.animals.map((a) => new Option(a.za, a.id)),
       );
       animalSelect.value = !runningCharacter && manager.animalPreference === 'random' ? 'random' : manager.animal;
@@ -775,13 +827,23 @@ function wirePieceSetSelects(manager: PieceSetManager): () => void {
     renderMatchup();
   };
 
-  // Theme switch: shown only while seasonal characters are available (season or dev site).
-  const themeLabel = requireElement<HTMLElement>(app, '.christmas-setting');
-  const themeSwitch = requireElement<HTMLInputElement>(app, '.christmas');
-  themeSwitch.checked = manager.theme === 'christmas';
-  themeLabel.hidden = !manager.hasSeasonal;
+  // Theme switch: shown only while the open season has characters (its window, the dev site or a test override).
+  const themeLabel = requireElement<HTMLElement>(app, '.season-setting');
+  const themeSwitch = requireElement<HTMLInputElement>(app, '.season-switch');
+  const seasonNote = requireElement<HTMLElement>(app, '.season-note');
+  const open = manager.season;
+  requireElement<HTMLElement>(app, '.season-emoji').textContent = open?.emoji ?? '';
+  requireElement<HTMLElement>(app, '.season-name').textContent = open?.name ?? '';
+  themeSwitch.checked = manager.theme === 'season';
+  themeLabel.hidden = open === null;
+  const renderNote = (): void => {
+    seasonNote.textContent = open?.note ?? '';
+    seasonNote.hidden = open?.note == null || manager.theme !== 'season';
+  };
+  renderNote();
   themeSwitch.addEventListener('change', () => {
-    manager.setTheme(themeSwitch.checked ? 'christmas' : 'standard', game.gameInProgress || (game.isRemote && game.anythingInProgress));
+    manager.setTheme(themeSwitch.checked ? 'season' : 'standard', game.gameInProgress || (game.isRemote && game.anythingInProgress));
+    renderNote();
     campaignHooks?.afterAnimalChange();
     render();
   });

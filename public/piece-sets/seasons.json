@@ -1,0 +1,10 @@
+{
+  "seasons": [
+    { "id": "vanoce", "name": "Vánoce", "emoji": "🎄", "from": "12-01", "to": "01-06",
+      "greetings": [], "note": null, "confetti": false },
+    { "id": "masopust", "name": "Masopust", "emoji": "🎭", "from": "ashwed-15", "to": "ashwed-1",
+      "greetings": ["Dneska se šachuje i v průvodu!", "Masopust nás volá: kdo dnes přijde na koblihu?", "Průvod maškar táhne vsí. Hrajeme!"],
+      "note": "Masopustní průvod prošel naší hrou. Zahraj si za koblížky, medvědy, kominíky, kobyly nebo šašky.",
+      "confetti": true }
+  ]
+}

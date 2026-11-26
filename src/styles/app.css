@@ -1718,7 +1718,7 @@ html.dev-site body::before {
   }
 }
 
-/* iOS-style on/off switch (Christmas theme): a real checkbox with role=switch, drawn as a sliding pill. */
+/* iOS-style on/off switch (seasonal theme): a real checkbox with role=switch, drawn as a sliding pill. */
 .controls input.switch {
   appearance: none;
   -webkit-appearance: none;
@@ -1779,7 +1779,62 @@ html.dev-site body::before {
   }
 }
 
-/* `display:flex` above would otherwise beat the `hidden` attribute (the Christmas switch). */
+/* `display:flex` above would otherwise beat the `hidden` attribute (the seasonal switch). */
 .controls label[hidden] {
   display: none;
+}
+
+/* Seasonal theme: the season's line under the switch (Masopust). */
+.controls .season-note {
+  margin: -0.2em 0 0.2em;
+  font-size: 0.85em;
+  font-style: italic;
+  opacity: 0.85;
+}
+.controls .season-note[hidden] {
+  display: none;
+}
+
+/* Test override (?datum= / ?sezona=): a strip that says the date or season is not the real one. */
+.season-test-strip {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  padding: 0.25em 0.6em;
+  background: #b3261e;
+  color: #fff;
+  font: 700 0.8rem/1.3 system-ui, sans-serif;
+  text-align: center;
+  letter-spacing: 0.03em;
+}
+
+/* Seasonal win: CSS-only confetti (at most 30 bits, removed after the fall; off with reduced motion). */
+.confetti {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  pointer-events: none;
+}
+.confetti i {
+  position: absolute;
+  top: -12px;
+  width: 9px;
+  height: 14px;
+  border-radius: 2px;
+  opacity: 0.95;
+  animation-name: confetti-fall;
+  animation-timing-function: cubic-bezier(0.25, 0.5, 0.5, 1);
+  animation-fill-mode: forwards;
+}
+@keyframes confetti-fall {
+  to {
+    transform: translate(var(--drift, 0), 105vh) rotate(var(--spin, 540deg));
+    opacity: 0.85;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confetti {
+    display: none;
+  }
 }

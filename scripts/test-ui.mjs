@@ -4,8 +4,9 @@
  * browser context, i.e. empty storage = a genuinely new user unless a fixture is seeded.
  *
  * `node scripts/test-ui.mjs --devsite` runs the seasonal (theme switch) tests against a dev-site build
- * (`vite build --mode devsite --outDir dist-devsite`), where the Christmas characters are available all
- * year; `npm run test:ui` does both. The plain run skips them: out of season there is no theme switch.
+ * (`vite build --mode devsite --outDir dist-devsite`), which previews the next season (Christmas at the
+ * fixed test date 15 Oct); `npm run test:ui` does both. The plain run covers the windows with a fake clock
+ * and the `?datum=` / `?sezona=` override (Masopust).
  *
  * Nothing here talks to the friend relay: the Kamarád test only opens and cancels the card.
  */
@@ -402,22 +403,22 @@ themeTest('theme switch: Vánoční shows only seasonal characters, Standardní 
   const { page, context, errors } = await newPage(browser, 'desktop');
   await load(page, url);
   await page.evaluate(() => (document.querySelector('details.settings').open = true));
-  assert(await visible(page, '.christmas-setting'), 'theme switch hidden on the dev site');
-  assert((await page.textContent('.christmas-setting')).trim().includes('Vánoce'), 'label is not "Vánoce"');
-  assert((await page.getAttribute('input.christmas', 'role')) === 'switch' && (await page.getAttribute('input.christmas', 'type')) === 'checkbox', 'theme control is not a checkbox switch');
+  assert(await visible(page, '.season-setting'), 'theme switch hidden on the dev site');
+  assert((await page.textContent('.season-setting')).trim().includes('Vánoce'), 'label is not "Vánoce"');
+  assert((await page.getAttribute('input.season-switch', 'role')) === 'switch' && (await page.getAttribute('input.season-switch', 'type')) === 'checkbox', 'theme control is not a checkbox switch');
   // Default: Vánoční, a random player, a fir-green board, only seasonal characters.
-  assert((await page.isChecked('input.christmas')), 'default theme is not Vánoční');
+  assert((await page.isChecked('input.season-switch')), 'default theme is not Vánoční');
   assert((await page.inputValue('select.animal')) === 'random', 'default Christmas player is not random');
-  assert(await htmlHas(page, 'skm-xmas-board'), 'no fir-green board in the Christmas theme');
+  assert(await htmlHas(page, 'skm-board-vanoce'), 'no fir-green board in the Christmas theme');
   const xmasAnimals = (await optionValues(page, 'select.animal')).filter((v) => v !== 'random');
   const xmasOpponents = (await optionValues(page, 'select.opponent')).filter((v) => v !== 'random');
   assert(xmasAnimals.length > 0 && xmasAnimals.every(isSeasonal), `Christmas player picker has ordinary characters: ${xmasAnimals}`);
   assert(xmasOpponents.length > 0 && xmasOpponents.every(isSeasonal), `Christmas opponent picker has ordinary characters: ${xmasOpponents}`);
   await page.selectOption('select.animal', 'andele');
   // Standardní: ordinary characters only, normal board, own remembered choice.
-  await page.uncheck('input.christmas');
-  assert((await storageOf(page, 'skm.christmas')) === 'off', 'skm.christmas not "off" for Standardní');
-  assert(!(await htmlHas(page, 'skm-xmas-board')), 'fir-green board stays in the standard theme');
+  await page.uncheck('input.season-switch');
+  assert((await storageOf(page, 'skm.season')) === 'off', 'skm.season not "off" for Standardní');
+  assert(!(await htmlHas(page, 'skm-board-vanoce')), 'fir-green board stays in the standard theme');
   const stdAnimals = await optionValues(page, 'select.animal');
   assert(stdAnimals.length > 0 && !stdAnimals.some(isSeasonal), `standard player picker has seasonal characters: ${stdAnimals}`);
   assert(!stdAnimals.includes('random'), 'standard player picker offers random (the campaign needs a fixed character)');
@@ -425,12 +426,12 @@ themeTest('theme switch: Vánoční shows only seasonal characters, Standardní 
   await page.selectOption('select.animal', 'kocky');
   await page.selectOption('select.opponent', 'had');
   // Back to Vánoční: the Christmas choice is restored, the standard keys are untouched.
-  await page.check('input.christmas');
-  assert((await storageOf(page, 'skm.christmas')) === 'on', 'skm.christmas not "on" for Vánoční');
+  await page.check('input.season-switch');
+  assert((await storageOf(page, 'skm.season')) === 'on', 'skm.season not "on" for Vánoční');
   assert((await page.inputValue('select.animal')) === 'andele', 'Christmas player choice not restored');
   assert((await page.inputValue('select.opponent')) === 'random', 'Christmas opponent preference not random');
-  assert((await storageOf(page, 'skm.animal')) === 'kocky' && (await storageOf(page, 'skm.animal.xmas')) === 'andele', 'per-theme storage keys wrong');
-  await page.uncheck('input.christmas');
+  assert((await storageOf(page, 'skm.animal')) === 'kocky' && (await storageOf(page, 'skm.animal.season')) === 'andele', 'per-theme storage keys wrong');
+  await page.uncheck('input.season-switch');
   assert((await page.inputValue('select.animal')) === 'kocky' && (await page.inputValue('select.opponent')) === 'had', 'standard choices not restored');
   assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
   await context.close();
@@ -458,7 +459,7 @@ themeTest('Christmas theme: a random player character is drawn from the seasonal
   assert((await whiteOf()) === me, 'opponent change re-drew the random player');
   await page.selectOption('select.opponent', me);
   assert((await whiteOf()) !== me, 'random player mirrors the chosen opponent');
-  assert((await storageOf(page, 'skm.animal.xmas')) === null || (await storageOf(page, 'skm.animal.xmas')) === 'random', 'random preference stored wrong');
+  assert((await storageOf(page, 'skm.animal.season')) === null || (await storageOf(page, 'skm.animal.season')) === 'random', 'random preference stored wrong');
   await page.selectOption('select.opponent', 'random');
   await page.selectOption('select.animal', 'certi');
   for (let i = 0; i < 6; i++) {
@@ -468,7 +469,7 @@ themeTest('Christmas theme: a random player character is drawn from the seasonal
     await page.selectOption('select.animal', 'certi');
   }
   await page.selectOption('select.animal', 'random');
-  assert((await storageOf(page, 'skm.animal.xmas')) === 'random', 'choosing náhodně is not stored');
+  assert((await storageOf(page, 'skm.animal.season')) === 'random', 'choosing náhodně is not stored');
   assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
   await context.close();
 });
@@ -476,14 +477,14 @@ themeTest('Christmas theme: a random player character is drawn from the seasonal
 themeTest('theme switch: a stored on/off from the earlier switch carries over (off = Standardní)', async ({ browser, url }) => {
   const { page, context, errors } = await newPage(browser, 'desktop', { local: { 'skm.christmas': 'off', 'skm.animal': 'kocky' } });
   await load(page, url);
-  assert(!(await page.isChecked('input.christmas')), 'stored "off" is not Standardní');
+  assert(!(await page.isChecked('input.season-switch')), 'stored "off" is not Standardní');
   assert((await page.inputValue('select.animal')) === 'kocky', 'standard player not kept');
-  assert(!(await htmlHas(page, 'skm-xmas-board')), 'fir-green board despite Standardní');
+  assert(!(await htmlHas(page, 'skm-board-vanoce')), 'fir-green board despite Standardní');
   // An old seasonal character in skm.animal was the Christmas choice: it moves to the Christmas theme.
   const old = await newPage(browser, 'desktop', { local: { 'skm.animal': 'certi' } });
   await load(old.page, url);
   assert((await old.page.inputValue('select.animal')) === 'certi', 'legacy seasonal choice not kept in Vánoční');
-  await old.page.uncheck('input.christmas');
+  await old.page.uncheck('input.season-switch');
   assert((await old.page.inputValue('select.animal')) === 'kuzlata', 'standard player does not fall back to the default');
   assert(errors.length === 0 && old.errors.length === 0, `page errors: ${errors.concat(old.errors).join(' | ')}`);
   await old.context.close();
@@ -494,18 +495,18 @@ themeTest('theme switch: a theme change mid-game keeps the running characters an
   const { page, context, errors } = await newPage(browser, 'desktop', { local: { 'skm.color': 'w' } });
   await load(page, url);
   await page.evaluate(() => (document.querySelector('details.settings').open = true));
-  assert((await page.evaluate(() => document.querySelector('.settings .controls label').className)).includes('christmas-setting'), 'the Vánoce switch is not the first setting');
-  assert(await page.isChecked('input.christmas'), 'the Vánoce switch did not start on');
-  await page.click('.christmas-setting', { position: { x: 8, y: 8 } });
-  assert(!(await page.isChecked('input.christmas')), 'label tap did not toggle the switch');
-  await page.check('input.christmas');
+  assert((await page.evaluate(() => document.querySelector('.settings .controls label').className)).includes('season-setting'), 'the Vánoce switch is not the first setting');
+  assert(await page.isChecked('input.season-switch'), 'the Vánoce switch did not start on');
+  await page.click('.season-setting', { position: { x: 8, y: 8 } });
+  assert(!(await page.isChecked('input.season-switch')), 'label tap did not toggle the switch');
+  await page.check('input.season-switch');
   await page.click('.board-start');
   await page.waitForSelector('.board-start', { state: 'hidden' });
   await move(page, 'e2', 'e4');
   await page.waitForFunction(() => document.querySelectorAll('.move-list li > span.san').length >= 1);
   await page.evaluate(() => (document.querySelector('details.settings').open = true)); // starting a game folds the settings
   const before = await page.evaluate(() => [...document.documentElement.classList].filter((c) => /^skm-(white|black)-/.test(c)).join());
-  await page.uncheck('input.christmas');
+  await page.uncheck('input.season-switch');
   const after = await page.evaluate(() => [...document.documentElement.classList].filter((c) => /^skm-(white|black)-/.test(c)).join());
   assert(before === after, `running characters changed: ${before} -> ${after}`);
   assert((await page.inputValue('select.animal')) !== '', 'player select went blank mid-game');
@@ -516,7 +517,7 @@ themeTest('theme switch: a theme change mid-game keeps the running characters an
 themeTest('theme switch: the campaign works in Vánoční (standard character plays, ordinary opponent)', async ({ browser, url }) => {
   const { page, context, errors } = await newPage(browser, 'desktop', { local: { 'skm.animal': 'kocky' } });
   await load(page, url);
-  assert((await page.isChecked('input.christmas')), 'not in the Christmas theme');
+  assert((await page.isChecked('input.season-switch')), 'not in the Christmas theme');
   await page.click('.buttons .campaign');
   await page.waitForSelector('dialog.campaign-dialog[open] .campaign-play');
   await page.click('dialog.campaign-dialog[open] .campaign-play');
@@ -535,16 +536,67 @@ themeTest('theme switch: the campaign works in Vánoční (standard character pl
 test('season: the theme switch and the Christmas characters appear inside the season only', async ({ browser, url }) => {
   const out = await newPage(browser, 'desktop', { date: '2026-10-15' });
   await load(out.page, url);
-  assert(!(await visible(out.page, '.christmas-setting')), 'theme switch shown outside the season');
-  assert(!(await htmlHas(out.page, 'skm-xmas-board')), 'Christmas board outside the season');
+  assert(!(await visible(out.page, '.season-setting')), 'theme switch shown outside the season');
+  assert(!(await htmlHas(out.page, 'skm-board-vanoce')), 'Christmas board outside the season');
   const inn = await newPage(browser, 'desktop', { date: '2026-12-15' });
   await load(inn.page, url);
   await inn.page.evaluate(() => (document.querySelector('details.settings').open = true));
-  assert(await visible(inn.page, '.christmas-setting'), 'theme switch hidden inside the season');
-  assert((await inn.page.isChecked('input.christmas')), 'default theme inside the season is not Vánoční');
+  assert(await visible(inn.page, '.season-setting'), 'theme switch hidden inside the season');
+  assert((await inn.page.isChecked('input.season-switch')), 'default theme inside the season is not Vánoční');
   assert(out.errors.length === 0 && inn.errors.length === 0, `page errors: ${out.errors.concat(inn.errors).join(' | ')}`);
   await out.context.close();
   await inn.context.close();
+});
+
+const MASOPUST_IDS = ['koblizci', 'medvedi', 'kominici', 'kobyly', 'sasci'];
+
+test('season Masopust (?datum= override): its switch, characters, violet board and note; Christmas stays out', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop', { date: '2026-10-15', local: { 'skm.color': 'w' } });
+  await load(page, `${url}?datum=2027-02-05`);
+  await page.evaluate(() => (document.querySelector('details.settings').open = true));
+  assert((await page.textContent('.season-test-strip')).includes('TESTOVACÍ DATUM 2027-02-05'), 'test-date strip missing');
+  assert(await visible(page, '.season-setting'), 'Masopust switch hidden');
+  assert((await page.textContent('.season-setting')).includes('Masopust'), 'switch is not named Masopust');
+  assert(await page.isChecked('input.season-switch'), 'Masopust theme not on by default');
+  assert(await htmlHas(page, 'skm-board-masopust'), 'no Masopust board');
+  assert(!(await htmlHas(page, 'skm-board-vanoce')), 'Christmas board in Masopust');
+  assert((await page.textContent('.season-note')).includes('Masopustní průvod'), 'Masopust note missing');
+  const players = (await optionValues(page, 'select.animal')).filter((v) => v !== 'random');
+  assert(players.length === 5 && players.every((id) => MASOPUST_IDS.includes(id)), `Masopust player picker: ${players}`);
+  const opponents = (await optionValues(page, 'select.opponent')).filter((v) => v !== 'random');
+  assert(opponents.length === 5 && opponents.every((id) => MASOPUST_IDS.includes(id)), `Masopust opponent picker: ${opponents}`);
+  // The override sticks to the tab: a plain reload stays in Masopust.
+  await load(page, url);
+  assert(await htmlHas(page, 'skm-board-masopust'), 'override lost on reload');
+  // Standard theme: ordinary characters, normal board, note hidden.
+  await page.evaluate(() => (document.querySelector('details.settings').open = true));
+  await page.uncheck('input.season-switch');
+  assert(!(await htmlHas(page, 'skm-board-masopust')), 'Masopust board in the standard theme');
+  assert(!(await visible(page, '.season-note')), 'note shown in the standard theme');
+  assert((await optionValues(page, 'select.animal')).every((v) => !MASOPUST_IDS.includes(v)), 'standard picker has Masopust characters');
+  assert((await storageOf(page, 'skm.season')) === 'off', 'skm.season not off');
+  // Clearing the override returns to the real (out-of-season) date.
+  await load(page, `${url}?datum=&sezona=`);
+  assert(!(await visible(page, '.season-setting')), 'switch still shown after clearing the override');
+  assert((await page.locator('.season-test-strip').count()) === 0, 'strip still shown after clearing');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('season Masopust: placeholder art stays out of the public build without an override; ?sezona= forces it, ?datum= out of season hides Christmas', async ({ browser, url }) => {
+  const real = await newPage(browser, 'desktop', { date: '2027-02-05' });
+  await load(real.page, url);
+  assert(!(await visible(real.page, '.season-setting')), 'placeholder Masopust characters reached the public build');
+  const forced = await newPage(browser, 'desktop', { date: '2026-07-01' });
+  await load(forced.page, `${url}?sezona=masopust`);
+  assert(await htmlHas(forced.page, 'skm-board-masopust'), '?sezona=masopust did not open Masopust');
+  assert((await forced.page.textContent('.season-test-strip')).includes('TESTOVACÍ SEZÓNA masopust'), 'season strip missing');
+  const off = await newPage(browser, 'desktop', { date: '2026-12-15' });
+  await load(off.page, `${url}?datum=2027-03-15`);
+  assert(!(await visible(off.page, '.season-setting')), 'Christmas switch shown on a test date out of season');
+  const errs = real.errors.concat(forced.errors, off.errors);
+  assert(errs.length === 0, `page errors: ${errs.join(' | ')}`);
+  for (const p of [real, forced, off]) await p.context.close();
 });
 
 const devsite = process.argv.includes('--devsite');

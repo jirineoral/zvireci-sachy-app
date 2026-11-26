@@ -20,6 +20,7 @@
  */
 import type { Color } from 'chess.js';
 import { PIECE_CODES, type PieceCode, type UserSet } from './user-sets';
+import type { SeasonDef } from './seasons';
 
 /** A character of the library (id, Czech names, noises, difficulty labels). */
 export interface Animal {
@@ -34,26 +35,14 @@ export interface Animal {
   hurt: string;
   /** Six difficulty labels, weakest first; null = the default (frog) ladder names. */
   levels: string[] | null;
-  /** Seasonal character: offered only between these days (inclusive, "MM-DD"); null = always. */
-  season: Season | null;
+  /** Seasonal character: the id of its season in seasons.json (offered only in that window); null = always. */
+  season: string | null;
+  /** Stand-in artwork until the real sheet is drawn: shown on the dev site and under a test override only. */
+  placeholder: boolean;
 }
-
-/** A yearly window of days, "MM-DD" each; `from` after `to` wraps over the new year. */
-export interface Season {
-  from: string;
-  to: string;
-}
-
-const SEASON_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
 
 /** Characters a random opponent draw never picks (still choosable by hand). */
 const NOT_RANDOM_OPPONENTS: ReadonlySet<string> = new Set(['jezulatka']);
-
-/** True when `date` (local time) falls inside the yearly window, both ends included. */
-export function inSeason(season: Season, date: Date): boolean {
-  const day = `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-  return season.from <= season.to ? day >= season.from && day <= season.to : day >= season.from || day <= season.to;
-}
 
 export interface AnimalLibrary {
   board: { light: string; dark: string };
@@ -94,8 +83,8 @@ const USER_BOARD = { light: '#dce6f0', dark: '#8fa3bd' };
 export type ColorPreference = 'random' | Color | 'two';
 /** 'random' or a character id. */
 export type OpponentPreference = string;
-/** Character theme: ordinary animals + the normal board, or only the seasonal characters + the fir-green board. */
-export type Theme = 'standard' | 'christmas';
+/** Character theme: ordinary animals + the normal board, or only the open season's characters + its board. */
+export type Theme = 'standard' | 'season';
 
 export interface PieceSetManager {
   readonly families: readonly PieceFamily[];
@@ -107,9 +96,11 @@ export interface PieceSetManager {
   readonly allAnimals: readonly Animal[];
   /** True when the library has seasonal characters available now (the theme switch is shown). */
   readonly hasSeasonal: boolean;
+  /** The open season (its window, the dev site or a test override) when it has characters, else null. */
+  readonly season: SeasonDef | null;
   /**
-   * The effective theme: 'christmas' only while the stored choice (default Christmas) is on AND
-   * seasonal characters are available (season or dev site); otherwise always 'standard'.
+   * The effective theme: 'season' only while the stored choice (default on) is on AND
+   * seasonal characters are available; otherwise always 'standard'.
    */
   readonly theme: Theme;
   /**
@@ -119,7 +110,7 @@ export interface PieceSetManager {
   setTheme(theme: Theme, gameRunning?: boolean): void;
   /** The player's character id (library) / pair animal (pair families). */
   readonly animal: string;
-  /** The player's choice in the current theme: a character id, or 'random' (Christmas theme only; drawn per game). */
+  /** The player's choice in the current theme: a character id, or 'random' (seasonal theme only; drawn per game). */
   readonly animalPreference: string;
   /**
    * The character the player has in the campaign: always the standard-theme choice (the campaign
@@ -161,28 +152,37 @@ export interface PieceSetOptions {
   storage: Storage | null;
   /** The player's own sets, already read from storage. */
   userSets?: readonly UserSet[];
+  /** The open season (see seasons.ts `pickSeason`); only its seasonal characters are loaded. */
+  season?: SeasonDef | null;
+  /** A test override is active: placeholder characters are allowed outside the dev site. */
+  allowPlaceholders?: boolean;
 }
 
 export const FAMILY_STORAGE_KEY = 'skm.pieceFamily';
 export const ANIMAL_STORAGE_KEY = 'skm.animal';
 export const OPPONENT_STORAGE_KEY = 'skm.opponent';
 export const COLOR_STORAGE_KEY = 'skm.color';
-/** 'on' = Vánoční theme (default), 'off' = Standardní. Key kept from the earlier on/off switch. */
-export const CHRISTMAS_STORAGE_KEY = 'skm.christmas';
-/** The Christmas theme remembers its own player and opponent choice (the standard keys above stay the standard theme's). */
-export const CHRISTMAS_ANIMAL_STORAGE_KEY = 'skm.animal.xmas';
-export const CHRISTMAS_OPPONENT_STORAGE_KEY = 'skm.opponent.xmas';
-/** <html> class that switches the board to the fir-green Christmas palette (see board.css). */
-export const CHRISTMAS_BOARD_CLASS = 'skm-xmas-board';
+/** 'on' = the seasonal theme (default), 'off' = standard; one switch for whichever season is open. */
+export const SEASON_STORAGE_KEY = 'skm.season';
+/** The seasonal theme remembers its own player and opponent choice (the standard keys above stay the standard theme's). */
+export const SEASON_ANIMAL_STORAGE_KEY = 'skm.animal.season';
+export const SEASON_OPPONENT_STORAGE_KEY = 'skm.opponent.season';
+/** Christmas-only keys of the first seasonal switch, read as a fallback while the generic key is unset. */
+const LEGACY_SEASON_KEYS: Readonly<Record<string, string>> = {
+  [SEASON_STORAGE_KEY]: 'skm.christmas',
+  [SEASON_ANIMAL_STORAGE_KEY]: 'skm.animal.xmas',
+  [SEASON_OPPONENT_STORAGE_KEY]: 'skm.opponent.xmas',
+};
+/** <html> class that switches the board to a season's palette (see board.css). */
+export const seasonBoardClass = (seasonId: string): string => `skm-board-${seasonId}`;
 /** Pre-5A key; migrated to the family key once and removed. */
 const LEGACY_SET_STORAGE_KEY = 'skm.pieceSetId';
 const LINK_ATTR = 'data-piece-set';
 const ID_PATTERN = /^[a-z0-9-]+$/;
 const PAIR_ANIMALS: readonly PairAnimal[] = ['kuzlata', 'zabky'];
 const DEFAULT_ANIMAL = 'kuzlata';
-const DEFAULT_CHRISTMAS_ANIMAL = 'kapri';
-/** The Christmas theme starts with a random player character (a new one each game). */
-const DEFAULT_CHRISTMAS_PREFERENCE = 'random';
+/** The seasonal theme starts with a random player character (a new one each game). */
+const DEFAULT_SEASON_PREFERENCE = 'random';
 const HTML_CLASS_PREFIX = 'skm-';
 
 export function otherPairAnimal(animal: PairAnimal): PairAnimal {
@@ -197,13 +197,14 @@ export function resolvePair(family: PieceFamily, animal: string, color: Color): 
 }
 
 export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetManager> {
-  const families: PieceFamily[] = await loadFamilies(opts.baseUrl);
+  const season = opts.season ?? null;
+  const families: PieceFamily[] = await loadFamilies(opts.baseUrl, season?.id ?? null, __DEV_SITE__ || opts.allowPlaceholders === true);
   for (const set of opts.userSets ?? []) families.push(userFamily(set));
   let familyId: string | null = null;
   let animal = DEFAULT_ANIMAL; // the effective player character (derived from the preference on each apply)
   // Player and opponent preferences are kept per theme, so switching back and forth restores each one.
-  const preferredAnimal: Record<Theme, string> = { standard: DEFAULT_ANIMAL, christmas: DEFAULT_CHRISTMAS_PREFERENCE };
-  const preferredOpponent: Record<Theme, OpponentPreference> = { standard: 'random', christmas: 'random' };
+  const preferredAnimal: Record<Theme, string> = { standard: DEFAULT_ANIMAL, season: DEFAULT_SEASON_PREFERENCE };
+  const preferredOpponent: Record<Theme, OpponentPreference> = { standard: 'random', season: 'random' };
   let redrawPlayer = true; // a 'random' player preference draws a new character on the next resolve
   let deferCharacters = false; // the theme was changed mid-game: keep the running game's characters until startGame
   let colorPreference: ColorPreference = 'random';
@@ -211,17 +212,17 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
   let opponent: string | null = null; // the drawn/chosen opponent of the current game
   let forcedOpponent: string | null = null; // campaign: overrides the preference while set
   let appliedPairSet: PieceSet | null = null;
-  let christmas = readStoredRaw(opts.storage, CHRISTMAS_STORAGE_KEY) !== 'off'; // stored choice, default Christmas
+  let seasonOn = readSeasonKey(opts.storage, SEASON_STORAGE_KEY) !== 'off'; // stored choice, default on
 
   const family = (): PieceFamily | null => families.find((f) => f.id === familyId) ?? null;
   const library = (): AnimalLibrary | null => family()?.library ?? null;
   // `library().animals` holds every character available today; the theme only decides which of
   // them are offered (pickers, random draws), never what is rendered.
   const hasSeasonal = (): boolean => families.some((f) => f.library?.animals.some((a) => a.season !== null));
-  const theme = (): Theme => (christmas && hasSeasonal() ? 'christmas' : 'standard');
+  const theme = (): Theme => (seasonOn && hasSeasonal() ? 'season' : 'standard');
   // Pair and user families know no themes: they use the standard slot.
   const slot = (): Theme => (library() !== null ? theme() : 'standard');
-  const inTheme = (a: Animal): boolean => (theme() === 'christmas' ? a.season !== null : a.season === null);
+  const inTheme = (a: Animal): boolean => (theme() === 'season' ? a.season !== null : a.season === null);
   const choosable = (): readonly Animal[] => (library()?.animals ?? []).filter(inTheme);
   const findAnimal = (id: string | null): Animal | null => choosable().find((a) => a.id === id) ?? null;
   // Rendering never depends on the theme.
@@ -243,8 +244,7 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
       redrawPlayer = false;
       return keep ?? drawPlayer() ?? lib.animals[0];
     }
-    const fallback = t === 'christmas' ? DEFAULT_CHRISTMAS_ANIMAL : DEFAULT_ANIMAL;
-    return findAnimal(preferredAnimal[t]) ?? findAnimal(fallback) ?? choosable()[0] ?? lib.animals[0];
+    return findAnimal(preferredAnimal[t]) ?? (t === 'standard' ? findAnimal(DEFAULT_ANIMAL) : null) ?? choosable()[0] ?? lib.animals[0];
   };
   // A random player character from the theme, avoiding an explicitly chosen opponent (no mirror match).
   const drawPlayer = (): Animal | null => {
@@ -258,9 +258,9 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
   // Is this character fine as the current opponent? A running game and the campaign keep theirs
   // whatever the theme offers.
   const opponentFits = (id: string | null): boolean => (deferCharacters || forcedOpponent !== null ? findAny(id) : findAnimal(id)) !== null;
-  // The fir-green board belongs to the library (animal characters) family only; user and pair sets keep their own.
-  const xmasBoard = (): boolean => theme() === 'christmas' && library() !== null;
-  const htmlClasses = (classes: string[]): void => setHtmlClasses(xmasBoard() ? [...classes, CHRISTMAS_BOARD_CLASS] : classes);
+  // The seasonal board belongs to the library (animal characters) family only; user and pair sets keep their own.
+  const seasonBoard = (): boolean => theme() === 'season' && library() !== null && season !== null;
+  const htmlClasses = (classes: string[]): void => setHtmlClasses(seasonBoard() && season ? [...classes, seasonBoardClass(season.id)] : classes);
 
   const pickOpponent = (): string | null => {
     if (!library()) return null;
@@ -277,8 +277,8 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
   };
 
   const applyBoard = (board: { light: string; dark: string }): void => {
-    if (xmasBoard()) {
-      // Inline values would beat the stylesheet: let `html.skm-xmas-board .cg-wrap` colour the board.
+    if (seasonBoard()) {
+      // Inline values would beat the stylesheet: let `html.skm-board-<id> .cg-wrap` colour the board.
       opts.boardEl.style.removeProperty('--board-light');
       opts.boardEl.style.removeProperty('--board-dark');
       return;
@@ -350,13 +350,16 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
     get hasSeasonal() {
       return hasSeasonal();
     },
+    get season() {
+      return hasSeasonal() ? season : null;
+    },
     get theme() {
       return theme();
     },
     setTheme(next: Theme, gameRunning = false): void {
       if (!hasSeasonal()) return;
-      christmas = next === 'christmas';
-      writeStored(opts.storage, CHRISTMAS_STORAGE_KEY, christmas ? 'on' : 'off');
+      seasonOn = next === 'season';
+      writeStored(opts.storage, SEASON_STORAGE_KEY, seasonOn ? 'on' : 'off');
       appliedPairSet = null; // force the board colours to be re-applied
       deferCharacters = gameRunning;
       apply();
@@ -396,7 +399,7 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
     setAnimal(id: string): void {
       const lib = library();
       const t = slot();
-      const random = id === 'random' && lib !== null && t === 'christmas';
+      const random = id === 'random' && lib !== null && t === 'season';
       const valid = random || (lib ? findAnimal(id) !== null : isPairAnimal(id));
       if (!valid) {
         console.warn(`Unknown animal "${id}"`);
@@ -406,13 +409,13 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
       if (random) {
         redrawPlayer = true;
         apply(); // draws the character now (view-only until the next game, like any choice)
-        writeStored(opts.storage, CHRISTMAS_ANIMAL_STORAGE_KEY, id);
+        writeStored(opts.storage, SEASON_ANIMAL_STORAGE_KEY, id);
         return;
       }
       animal = id;
       if (opponent === id && preferredOpponent[t] === 'random') opponent = pickOpponent(); // never mirror by accident
       apply();
-      writeStored(opts.storage, t === 'christmas' ? CHRISTMAS_ANIMAL_STORAGE_KEY : ANIMAL_STORAGE_KEY, id);
+      writeStored(opts.storage, t === 'season' ? SEASON_ANIMAL_STORAGE_KEY : ANIMAL_STORAGE_KEY, id);
     },
     setOpponentPreference(pref: OpponentPreference): void {
       if (pref !== 'random' && !findAnimal(pref)) {
@@ -424,7 +427,7 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
       if (pref !== 'random') opponent = pref; // an explicit choice applies at once (view-only)
       if (pref === animal && preferredAnimal[t] === 'random') redrawPlayer = true; // a random player never mirrors it
       apply();
-      writeStored(opts.storage, t === 'christmas' ? CHRISTMAS_OPPONENT_STORAGE_KEY : OPPONENT_STORAGE_KEY, pref);
+      writeStored(opts.storage, t === 'season' ? SEASON_OPPONENT_STORAGE_KEY : OPPONENT_STORAGE_KEY, pref);
     },
     setColorPreference(pref: ColorPreference): void {
       colorPreference = pref;
@@ -538,7 +541,7 @@ function isPairAnimal(value: unknown): value is PairAnimal {
 }
 
 // ---- manifests --------------------------------------------------------------------------
-async function loadFamilies(baseUrl: string): Promise<PieceFamily[]> {
+async function loadFamilies(baseUrl: string, seasonId: string | null, allowPlaceholders: boolean): Promise<PieceFamily[]> {
   const sets = await loadSets(baseUrl);
   const byId = new Map<string, PieceSet[]>();
   for (const set of sets) {
@@ -549,7 +552,7 @@ async function loadFamilies(baseUrl: string): Promise<PieceFamily[]> {
   const families: PieceFamily[] = [];
   for (const [id, members] of byId) {
     const libraryEntry = members.find((s) => s.library !== null);
-    const library = libraryEntry ? await loadLibrary(baseUrl, libraryEntry.library as string) : null;
+    const library = libraryEntry ? await loadLibrary(baseUrl, libraryEntry.library as string, seasonId, allowPlaceholders) : null;
     if (libraryEntry && !library) continue; // unusable library: the family disappears, fallback styling stays
     families.push({ id, name: members[0].name, sets: members, library, userSet: null });
   }
@@ -612,7 +615,7 @@ function validateSet(entry: unknown, baseUrl: string): PieceSet | null {
   };
 }
 
-async function loadLibrary(baseUrl: string, folder: string): Promise<AnimalLibrary | null> {
+async function loadLibrary(baseUrl: string, folder: string, seasonId: string | null, allowPlaceholders: boolean): Promise<AnimalLibrary | null> {
   const raw = await fetchJson(`${baseUrl}piece-sets/${folder}/animals.json`);
   if (raw === null || typeof raw !== 'object') {
     console.error(`Character library "${folder}" could not be loaded; its style is unavailable`);
@@ -625,12 +628,12 @@ async function loadLibrary(baseUrl: string, folder: string): Promise<AnimalLibra
     return null;
   }
   const animals: Animal[] = [];
-  const today = new Date();
   for (const entry of r.animals) {
     const animal = validateAnimal(entry);
     if (!animal) console.warn('Ignoring invalid character entry', entry);
-    // The dev site (dev.zvirecisachy.cz) shows seasonal characters all year, for previews.
-    else if (animal.season === null || __DEV_SITE__ || inSeason(animal.season, today)) animals.push(animal);
+    // Only the open season's characters join (the caller picked it from the date, the dev site or a test
+    // override); stand-in artwork never reaches the public build without a test override.
+    else if (animal.season === null || (animal.season === seasonId && (!animal.placeholder || allowPlaceholders))) animals.push(animal);
   }
   if (animals.length === 0) {
     console.error(`Character library "${folder}" has no valid characters; its style is unavailable`);
@@ -651,14 +654,13 @@ function validateAnimal(entry: unknown): Animal | null {
     if (!Array.isArray(e.levels) || e.levels.length !== 6 || !e.levels.every((l) => typeof l === 'string' && l.length > 0)) return null;
     levels = e.levels as string[];
   }
-  let season: Season | null = null;
+  let season: string | null = null;
   if ('season' in e) {
-    const sn = e.season as Record<string, unknown> | null;
-    if (typeof sn !== 'object' || sn === null || typeof sn.from !== 'string' || typeof sn.to !== 'string') return null;
-    if (!SEASON_DAY.test(sn.from) || !SEASON_DAY.test(sn.to)) return null;
-    season = { from: sn.from, to: sn.to };
+    if (typeof e.season !== 'string' || !ID_PATTERN.test(e.season)) return null; // a season id from seasons.json
+    season = e.season;
   }
-  return { id: e.id, name: e.name as string, za: e.za as string, sound: e.sound as string, hurt: e.hurt as string, levels, season };
+  const placeholder = e.placeholder === true;
+  return { id: e.id, name: e.name as string, za: e.za as string, sound: e.sound as string, hurt: e.hurt as string, levels, season, placeholder };
 }
 
 // ---- styling ----------------------------------------------------------------------------
@@ -735,10 +737,12 @@ function readFamily(storage: Storage | null, families: readonly PieceFamily[]): 
 
 /**
  * Fills the per-theme preferences from storage. The standard slot (`skm.animal`, `skm.opponent`)
- * stays the standard theme's; the Christmas theme has its own keys. A seasonal character found in a
- * standard key comes from the earlier on/off switch (it was the Christmas choice): it moves to the
- * Christmas slot unless that is already set, and the standard slot falls back to its default.
- * Unknown ids (e.g. a seasonal one out of season) fall back to the defaults in memory only; storage is untouched.
+ * stays the standard theme's; the seasonal theme has its own keys (`skm.animal.season`, falling back to
+ * the first switch's `skm.animal.xmas`). A seasonal character found in a standard key comes from the
+ * earlier on/off switch (it was the Christmas choice): it moves to the seasonal slot unless that is
+ * already set, and the standard slot falls back to its default. Unknown ids (e.g. another season's
+ * character) fall back to the defaults in memory only; storage is untouched, so the pick returns
+ * with its season next year.
  */
 function readThemePreferences(
   storage: Storage | null,
@@ -756,29 +760,29 @@ function readThemePreferences(
     }
   }
   const read = (key: string): string | null => {
-    const v = readStoredRaw(storage, key);
+    const v = readSeasonKey(storage, key);
     if (v === null) return null;
     if (v === 'random' || known.has(v)) return v;
     console.warn(`Stored value "${v.slice(0, 40)}" in ${key} is unknown; using the default`);
     return null;
   };
   const stdAnimal = read(ANIMAL_STORAGE_KEY) ?? legacyAnimal;
-  const xmasAnimal = read(CHRISTMAS_ANIMAL_STORAGE_KEY);
+  const seasonAnimal = read(SEASON_ANIMAL_STORAGE_KEY);
   if (stdAnimal !== null && stdAnimal !== 'random' && !seasonal.has(stdAnimal)) animals.standard = stdAnimal;
-  else if (stdAnimal !== null && seasonal.has(stdAnimal) && xmasAnimal === null) {
-    animals.christmas = stdAnimal;
-    writeStored(storage, CHRISTMAS_ANIMAL_STORAGE_KEY, stdAnimal);
+  else if (stdAnimal !== null && seasonal.has(stdAnimal) && seasonAnimal === null) {
+    animals.season = stdAnimal;
+    writeStored(storage, SEASON_ANIMAL_STORAGE_KEY, stdAnimal);
   }
-  if (xmasAnimal !== null && (xmasAnimal === 'random' || seasonal.has(xmasAnimal))) animals.christmas = xmasAnimal;
+  if (seasonAnimal !== null && (seasonAnimal === 'random' || seasonal.has(seasonAnimal))) animals.season = seasonAnimal;
 
   const stdOpp = read(OPPONENT_STORAGE_KEY);
-  const xmasOpp = read(CHRISTMAS_OPPONENT_STORAGE_KEY);
+  const seasonOpp = read(SEASON_OPPONENT_STORAGE_KEY);
   if (stdOpp !== null && !seasonal.has(stdOpp)) opponents.standard = stdOpp;
-  else if (stdOpp !== null && xmasOpp === null) {
-    opponents.christmas = stdOpp;
-    writeStored(storage, CHRISTMAS_OPPONENT_STORAGE_KEY, stdOpp);
+  else if (stdOpp !== null && seasonOpp === null) {
+    opponents.season = stdOpp;
+    writeStored(storage, SEASON_OPPONENT_STORAGE_KEY, stdOpp);
   }
-  if (xmasOpp !== null && (xmasOpp === 'random' || seasonal.has(xmasOpp))) opponents.christmas = xmasOpp;
+  if (seasonOpp !== null && (seasonOpp === 'random' || seasonal.has(seasonOpp))) opponents.season = seasonOpp;
 }
 
 function readColor(storage: Storage | null): ColorPreference {
@@ -787,6 +791,13 @@ function readColor(storage: Storage | null): ColorPreference {
   if (stored === 'w' || stored === 'b' || stored === 'two') return stored;
   console.warn(`Stored colour "${stored.slice(0, 40)}" is unknown; using "random"`);
   return 'random';
+}
+
+/** A stored value; the generic seasonal keys fall back to their Christmas-only predecessors. */
+function readSeasonKey(storage: Storage | null, key: string): string | null {
+  const value = readStoredRaw(storage, key);
+  const legacy = LEGACY_SEASON_KEYS[key];
+  return value === null && legacy ? readStoredRaw(storage, legacy) : value;
 }
 
 function readStoredRaw(storage: Storage | null, key: string): string | null {

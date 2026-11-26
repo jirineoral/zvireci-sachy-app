@@ -19,14 +19,10 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "public" / "piece-sets" / "animals"
 
-# id -> (initial, accent colour); Masopust 2027 (sezonni-twisty-hry-navrh-2026-11.md, chapter 4).
-PLACEHOLDERS = {
-    "koblizci": ("K", (214, 150, 70)),
-    "medvedi": ("M", (196, 160, 80)),
-    "kominici": ("Ko", (70, 70, 80)),
-    "kobyly": ("Ky", (170, 110, 70)),
-    "sasci": ("Š", (200, 60, 90)),
-}
+# id -> (initial, accent colour). Empty: the Masopust characters (koblizci, medvedi, kominici,
+# kobyly, sasci) got their real sheets on 2026-11-26. A character that has a sheet in
+# assets/source/animals/ is never overwritten (see main()).
+PLACEHOLDERS: dict[str, tuple[str, tuple[int, int, int]]] = {}
 ROLES = {"K": "K", "Q": "D", "R": "V", "B": "S", "N": "J", "P": "P"}  # Czech letters: král, dáma, věž, střelec, jezdec, pěšec
 SIZE = 256
 # Relative medallion size, king largest, pawn smallest (reads like the real busts).
@@ -77,6 +73,9 @@ def stylesheet(character: str) -> str:
 
 def main() -> None:
     for character, (initial, accent) in PLACEHOLDERS.items():
+        if (ROOT / "assets" / "source" / "animals" / f"{character}.png").exists():
+            print(f"  skip {character}: it has a real sheet")
+            continue
         base = OUT_DIR / character
         for variant in ("light", "dark"):
             (base / variant).mkdir(parents=True, exist_ok=True)

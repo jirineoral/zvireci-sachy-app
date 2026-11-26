@@ -71,18 +71,18 @@
       "season": { "from": "12-01", "to": "01-06" }, "seasonId": "vanoce" },
     { "id": "koblizci", "name": "koblížci", "za": "koblížky", "sound": "Mňam!", "hurt": "Cuk…",
       "levels": ["Těsto", "Kynutá koule", "Koblížek", "Kobliha s povidly", "Pocukrovaná kobliha", "Koblihový král"],
-      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "masopust", "placeholder": true },
+      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "masopust" },
     { "id": "medvedi", "name": "medvědi", "za": "medvědy", "sound": "Brum!", "hurt": "Bru…",
       "levels": ["Otep slámy", "Slaměné medvídě", "Medvěd", "Tančící medvěd", "Medvěd s tamburínou", "Medvědí král"],
-      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "masopust", "placeholder": true },
+      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "masopust" },
     { "id": "kominici", "name": "kominíci", "za": "kominíky", "sound": "Šup!", "hurt": "Hú…",
       "levels": ["Saze", "Kominíček", "Kominík", "Kominík s žebříkem", "Šťastný kominík", "Kominický mistr"],
-      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "masopust", "placeholder": true },
+      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "masopust" },
     { "id": "kobyly", "name": "kobyly", "za": "kobyly", "sound": "Íha!", "hurt": "Íha…",
       "levels": ["Hříbátko", "Mladá kobyla", "Kobyla", "Kobyla s ozdobou", "Pestrá kobyla", "Kobylí královna"],
-      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "masopust", "placeholder": true },
+      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "masopust" },
     { "id": "sasci", "name": "šašci", "za": "šašky", "sound": "Hopsa!", "hurt": "Hop…",
       "levels": ["Rolnička", "Čepice s rolničkou", "Šašek", "Kejklíř", "Dvorní šašek", "Šaškovský král"],
-      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "masopust", "placeholder": true }
+      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "masopust" }
   ]
 }

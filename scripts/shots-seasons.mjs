@@ -21,7 +21,7 @@ const cases = [
   { name: '2-masopust-mobile', date: '2026-10-15', query: '?datum=2027-02-05', viewport: 'mobile' },
   { name: '3-out-of-season-2027-03-15', date: '2027-03-15', query: '', viewport: 'desktop' },
   { name: '4-christmas-in-season-2026-12-15', date: '2026-12-15', query: '', viewport: 'desktop' },
-  { name: '5-masopust-real-date-placeholders-hidden', date: '2027-02-05', query: '', viewport: 'desktop' },
+  { name: '5-masopust-real-date-2027-02-05', date: '2027-02-05', query: '', viewport: 'desktop' },
 ];
 for (const c of cases) {
   const { page, context, errors } = await newPage(browser, c.viewport, { date: c.date, local: { 'skm.color': 'w' } });
@@ -29,6 +29,20 @@ for (const c of cases) {
   await page.screenshot({ path: join(outDir, `${c.name}.png`), fullPage: c.viewport === 'mobile' });
   if (errors.length) console.error(`${c.name}: ${errors.join(' | ')}`);
   await context.close();
+}
+
+// Every Masopust character on the violet board, as white (player) and black (opponent).
+{
+  const ids = ['koblizci', 'medvedi', 'kominici', 'kobyly', 'sasci'];
+  for (let i = 0; i < ids.length; i++) {
+    const me = ids[i];
+    const them = ids[(i + 1) % ids.length];
+    const { page, context } = await newPage(browser, 'desktop', { date: '2027-02-05', local: { 'skm.color': 'w', 'skm.animal.season.masopust': me, 'skm.opponent.season.masopust': them } });
+    await ready(page, server.url);
+    const box = await page.locator('cg-board').boundingBox();
+    await page.screenshot({ path: join(outDir, `9-board-${me}-vs-${them}.png`), clip: { x: box.x - 6, y: box.y - 6, width: box.width + 12, height: box.height + 12 } });
+    await context.close();
+  }
 }
 
 // The owl's Masopust greeting during the piece drop, and the win confetti.

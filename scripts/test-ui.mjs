@@ -584,10 +584,11 @@ test('season Masopust (?datum= override): its switch, characters, violet board a
   await context.close();
 });
 
-test('season Masopust: placeholder art stays out of the public build without an override; ?sezona= forces it, ?datum= out of season hides Christmas', async ({ browser, url }) => {
+test('season Masopust: the real date opens it without an override; ?sezona= forces it, ?datum= out of season hides Christmas', async ({ browser, url }) => {
   const real = await newPage(browser, 'desktop', { date: '2027-02-05' });
   await load(real.page, url);
-  assert(!(await visible(real.page, '.season-setting')), 'placeholder Masopust characters reached the public build');
+  assert(await htmlHas(real.page, 'skm-board-masopust'), 'Masopust not open on 5 Feb 2027');
+  assert((await real.page.locator('.season-test-strip').count()) === 0, 'test strip without an override');
   const forced = await newPage(browser, 'desktop', { date: '2026-07-01' });
   await load(forced.page, `${url}?sezona=masopust`);
   assert(await htmlHas(forced.page, 'skm-board-masopust'), '?sezona=masopust did not open Masopust');

@@ -388,6 +388,125 @@ test('lesson video: the level test (Zkouška) never gets a ▶ Video button', as
   await context.close();
 });
 
+// --- resume a game after the page was closed (skm.savedGame) -----------------------------
+
+const movesText = (page) => page.locator('.move-list').innerText();
+const statusText = (page) => page.locator('.status').innerText();
+
+/** Plays e4, waits for the engine's answer, sets level 4; returns what a resumed game must match. */
+async function playOpening(page) {
+  await page.selectOption('select.difficulty', '4');
+  await move(page, 'e2', 'e4');
+  await page.waitForFunction(() => document.querySelectorAll('.move-list li > span.san').length >= 2, null, { timeout: 20000 });
+  await page.waitForFunction(() => /Na tahu: bílý/.test(document.querySelector('.status')?.textContent ?? ''), null, { timeout: 5000 });
+  return { moves: await movesText(page), status: await statusText(page), count: await plies(page) };
+}
+
+for (const viewport of ['desktop', 'mobile']) {
+  test(`resume (${viewport}): a game in progress survives closing the tab; Pokračovat restores position, side to move and level`, async ({ browser, url }) => {
+    const { page, context, errors } = await newPage(browser, viewport);
+    await load(page, url);
+    assert((await storageOf(page, 'skm.savedGame')) === null, 'a saved game exists before any move');
+    const before = await playOpening(page);
+    const saved = JSON.parse(await storageOf(page, 'skm.savedGame'));
+    assert(saved.sans.length === before.count && saved.level === 4 && saved.humanColor === 'w', `saved state wrong: ${JSON.stringify(saved)}`);
+    await page.close(); // the child closes the tab
+    const page2 = await context.newPage();
+    page2.on('pageerror', (e) => errors.push(String(e)));
+    await load(page2, url);
+    await page2.waitForSelector('.resume-dialog[open]', { timeout: 10000 });
+    assert(/Hraješ za bílé/.test(await page2.locator('.resume-dialog').innerText()), 'resume dialog text');
+    assert((await storageOf(page2, 'skm.savedGame')) !== null, 'the saved game was wiped by the fresh board');
+    await page2.click('.resume-yes');
+    await page2.waitForSelector('.resume-dialog[open]', { state: 'hidden' });
+    await page2.waitForFunction((n) => document.querySelectorAll('.move-list li > span.san').length === n, before.count);
+    assert((await movesText(page2)) === before.moves, 'moves differ after resume');
+    assert((await statusText(page2)) === before.status, `status differs: ${await statusText(page2)}`);
+    assert((await page2.inputValue('select.difficulty')) === '4', 'difficulty differs after resume');
+    assert(!(await visible(page2, '.board-start')), '▶ Hrát shown on a resumed game');
+    // And the game is playable on: a move, the engine answers, still saved.
+    await move(page2, 'g1', 'f3');
+    await page2.waitForFunction((n) => document.querySelectorAll('.move-list li > span.san').length >= n + 2, before.count, { timeout: 20000 });
+    assert(JSON.parse(await storageOf(page2, 'skm.savedGame')).sans.length >= before.count + 2, 'game not saved after the move that followed the resume');
+    assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+    await context.close();
+  });
+}
+
+test('resume: "Nová hra" forgets the saved game; the next visit offers nothing', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop');
+  await load(page, url);
+  await playOpening(page);
+  await page.close();
+  const page2 = await context.newPage();
+  page2.on('pageerror', (e) => errors.push(String(e)));
+  await load(page2, url);
+  await page2.waitForSelector('.resume-dialog[open]', { timeout: 10000 });
+  await page2.click('.resume-no');
+  await page2.waitForSelector('.resume-dialog[open]', { state: 'hidden' });
+  assert((await storageOf(page2, 'skm.savedGame')) === null, 'saved game kept after Nová hra');
+  assert((await plies(page2)) === 0, 'the board is not fresh after Nová hra');
+  assert(await visible(page2, '.board-start'), '▶ Hrát missing after Nová hra');
+  await page2.close();
+  const page3 = await context.newPage();
+  await load(page3, url);
+  await page3.waitForTimeout(500);
+  assert(!(await visible(page3, '.resume-dialog')), 'dialog offered again after Nová hra');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('resume: a resigned game is not offered; the key is gone', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop');
+  await load(page, url);
+  await playOpening(page);
+  assert((await storageOf(page, 'skm.savedGame')) !== null, 'not saved mid-game');
+  await page.click('.resign');
+  await page.click('.resign');
+  await page.waitForFunction(() => localStorage.getItem('skm.savedGame') === null, null, { timeout: 5000 });
+  await page.close();
+  const page2 = await context.newPage();
+  await load(page2, url);
+  await page2.waitForTimeout(500);
+  assert(!(await visible(page2, '.resume-dialog')), 'resigned game offered');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('resume: playing black — the engine opened, the saved game resumes as black', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop', { local: { 'skm.color': 'b' } });
+  await load(page, url);
+  await page.click('.board-start');
+  await page.waitForFunction(() => document.querySelectorAll('.move-list li > span.san').length >= 1, null, { timeout: 20000 });
+  await page.waitForFunction(() => /Na tahu: černý/.test(document.querySelector('.status')?.textContent ?? ''), null, { timeout: 5000 });
+  const saved = JSON.parse(await storageOf(page, 'skm.savedGame'));
+  assert(saved.humanColor === 'b' && saved.sans.length === 1, `saved state wrong: ${JSON.stringify(saved)}`);
+  const moves = await movesText(page);
+  await page.close();
+  const page2 = await context.newPage();
+  await load(page2, url);
+  await page2.waitForSelector('.resume-dialog[open]', { timeout: 10000 });
+  assert(/Hraješ za černé/.test(await page2.locator('.resume-dialog').innerText()), 'dialog colour');
+  await page2.click('.resume-yes');
+  await page2.waitForSelector('.resume-dialog[open]', { state: 'hidden' });
+  assert((await movesText(page2)) === moves, 'moves differ');
+  assert(/Na tahu: černý/.test(await statusText(page2)), `status: ${await statusText(page2)}`);
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('resume: corrupt or illegal saved data is ignored without errors', async ({ browser, url }) => {
+  for (const junk of ['{not json', JSON.stringify({ v: 1, savedAt: Date.now(), sans: ['e4', 'e4'], humanColor: 'w', twoPlayer: false, level: 3, undosLeft: null, plies: [], opponent: null })]) {
+    const { page, context, errors } = await newPage(browser, 'desktop', { local: { 'skm.savedGame': junk } });
+    await load(page, url);
+    await page.waitForTimeout(500);
+    assert(!(await visible(page, '.resume-dialog')), 'dialog offered for junk');
+    assert(await visible(page, '.board-start'), '▶ Hrát missing with junk saved');
+    assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+    await context.close();
+  }
+});
+
 // ---------------------------------------------------------------------------------------
 
 const themeTests = [];

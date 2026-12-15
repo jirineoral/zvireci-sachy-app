@@ -141,6 +141,11 @@ export interface PieceSetManager {
   /** A new game starts with this colour: re-draws a random opponent, re-applies the styling. */
   startGame(color: Color): void;
   /**
+   * A game from the last visit is put back: the same colour and, when the character still
+   * exists in the current family, the same opponent (else a fresh draw). Nothing is stored.
+   */
+  restoreGame(color: Color, opponentId: string | null, playerId: string | null): void;
+  /**
    * Campaign (Phase 11): the next games are against this character regardless of the
    * stored preference; null lifts it. Not persisted. Applies to the view at once.
    * `gameRunning` (when lifting): the running game keeps its characters until the next game starts.
@@ -441,6 +446,21 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
       const lib = library();
       if (lib) animal = resolvePlayer(lib).id; // the theme may have changed since the last game
       if (preferredOpponent[slot()] === 'random' || forcedOpponent !== null) opponent = pickOpponent();
+      apply();
+    },
+    restoreGame(color: Color, opponentId: string | null, playerId: string | null): void {
+      humanColor = color;
+      deferCharacters = false;
+      const lib = library();
+      if (lib) {
+        // A random player keeps the character the saved game was played with.
+        if (playerId !== null && findAnimal(playerId)) {
+          animal = playerId;
+          redrawPlayer = false;
+        }
+        animal = resolvePlayer(lib).id;
+      }
+      opponent = opponentId !== null && opponentId !== animal && findAnimal(opponentId) ? opponentId : pickOpponent();
       apply();
     },
     forceOpponent(id: string | null, gameRunning = false): void {

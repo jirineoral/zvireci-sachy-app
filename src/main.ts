@@ -22,6 +22,8 @@ import { initSounds, play, readSoundSetting, writeSoundSetting } from './sounds'
 import { initVoice, readSpeakSetting, stopSpeaking, writeSpeakSetting } from './lessons/voice';
 import { campaignStep, moveInOrder, readCampaign, recordCampaignGame, resetProgress, skipOpponent, writeCampaign, type CampaignState } from './campaign';
 import { DEFAULT_DIFFICULTY, interpolateDifficulty, isDifficultyLevel, type Difficulty, type DifficultyLevel } from './difficulty';
+import { promptResume } from './ui/resume-dialog';
+import { readSavedGame, writeSavedGame, type SavedGame } from './saved-game';
 import { createIntro, readIntroSetting, shownThisSession, writeIntroSetting } from './intro/intro';
 import { buildIntroPool } from './intro/pool';
 import { guardDialog, requireElement } from './ui/dom';
@@ -144,6 +146,7 @@ app.innerHTML = `
     </footer>
   </aside>
   <dialog class="promotion-dialog"></dialog>
+  <dialog class="resume-dialog"></dialog>
   <dialog class="user-sets-dialog"></dialog>
   <dialog class="games-dialog"></dialog>
   <dialog class="campaign-dialog"></dialog>
@@ -167,6 +170,8 @@ const DIFFICULTY_STORAGE_KEY = 'skm.difficulty';
 // U1 §8.1: beginner defaults for genuinely new users only — decided before any setting is
 // read (localStorage at once; a browser with no `skm.*` key also asks IndexedDB for saved games).
 const uiVersion = initUiVersion(safeLocalStorage());
+// A game left in the middle by the last visit (offered once the board is up, see offerResume).
+const savedAtBoot: SavedGame | null = readSavedGame(safeLocalStorage());
 /** What the board holds, for the matchup line (a puzzle or an ending is never "two players"). */
 let boardMode: 'play' | 'puzzle' | 'training' | 'lesson' = 'play';
 
@@ -228,6 +233,24 @@ controller = new GameController(
     difficulty: readDifficultySetting(),
     onDifficultyChange: writeDifficultySetting,
     confirmDiscard: () => confirmDiscard(requireElement<HTMLElement>(app, '.buttons')),
+    savedGamePending: savedAtBoot !== null,
+    onSaveGame: (saved) => {
+      // A campaign game is not resumed (its opponent and strength live only in the session).
+      if (saved === null || campaignOpponent !== null) {
+        writeSavedGame(safeLocalStorage(), null);
+        return;
+      }
+      const opponent = pieceSets?.animalOf(saved.humanColor === 'w' ? 'b' : 'w')?.id ?? null;
+      const player = pieceSets?.animalOf(saved.humanColor)?.id ?? null;
+      writeSavedGame(safeLocalStorage(), { ...saved, opponent, player });
+    },
+    onResume: (saved) => {
+      boardMode = 'play';
+      endgamePanel.close();
+      pieceSets?.restoreGame(saved.humanColor, saved.opponent, saved.player);
+      renderMatchup();
+      onBoardStart();
+    },
     // Voices, colour preference and the drawn pair live in the piece-set manager, which
     // loads after the controller exists (hence the late lookups).
     voiceOf: (color) => pieceSets?.animalOf(color) ?? null,
@@ -673,6 +696,7 @@ void openUserSetStore()
     wireCampaign(manager, rerender);
     const dialog = buildUserSetsDialog({ dialog: userSetsDialog, store, manager, onChanged: rerender });
     userSetsButton.addEventListener('click', () => dialog.open());
+    let introDone: Promise<void> = Promise.resolve();
     if (introWanted) {
       const library = manager.families.find((f) => f.library);
       const pool = buildIntroPool({
@@ -681,7 +705,7 @@ void openUserSetStore()
         animals: library?.library?.animals ?? [],
         userSets,
       });
-      void intro.start(pool);
+      introDone = intro.start(pool).catch((err) => console.error('intro failed', err));
     }
     // The controller opened its first game before the preferences were known: draw again
     // (no move has been played yet; a new game is what a colour change means anyway) —
@@ -692,12 +716,29 @@ void openUserSetStore()
       manager.startGame(game.humanSide);
       renderMatchup();
     } else {
-      void game.newGame().catch((err) => console.error('newGame failed', err));
+      void game
+        .newGame()
+        .then(() => (savedAtBoot ? offerResume(savedAtBoot, introDone) : undefined))
+        .catch((err) => console.error('newGame failed', err));
     }
   })
   .catch((err) => console.error('Piece sets failed to initialise', err));
 
 const COLOR_NAME: Record<'w' | 'b', string> = { w: 'bílé', b: 'černé' };
+
+/**
+ * After the intro: the last visit ended in the middle of a game — continue it or start anew.
+ * Skipped (the saved game stays for the next visit) when a game over a link took the board.
+ */
+async function offerResume(saved: SavedGame, introDone: Promise<void>): Promise<void> {
+  await introDone;
+  if (game.isRemote || friendPanel.active || !game.preGame) return;
+  const moveNo = Math.ceil(saved.sans.length / 2);
+  const who = saved.twoPlayer ? 'Dva hráči' : `Hraješ za ${COLOR_NAME[saved.humanColor]}`;
+  const resume = await promptResume(requireElement<HTMLDialogElement>(app, '.resume-dialog'), `${who}, ${moveNo}. tah. Chceš pokračovat?`);
+  if (resume) await game.resumeGame(saved);
+  else game.discardSavedGame();
+}
 
 /** "Ty: kůzlata (bílé) · Soupeř: hadi (černé)" — the resolved pair of the current game. */
 function renderMatchup(): void {
@@ -717,7 +758,7 @@ function renderMatchup(): void {
     matchupEl.textContent = '';
     return;
   }
-  if (manager.colorPreference === 'two' && boardMode === 'play') {
+  if (game.twoPlayerGame && boardMode === 'play') {
     matchupEl.textContent = `Dva hráči · ${COLOR_NAME[manager.humanColor]}: ${me?.name ?? '?'} · ${COLOR_NAME[other]}: ${them?.name ?? '?'}`;
     return;
   }

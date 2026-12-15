@@ -25,6 +25,7 @@ import { commentaryFor, pick, positionAt, type PlyRecord, type SpeakerVoice } fr
 import { DEFAULT_VOICE, ENDINGS, PUZZLE_BUBBLES } from './commentary';
 import { analyseGame, type AnalysisHandle } from './analysis';
 import { newGameId, replayRecord, resultOf, type GameRecord } from './games';
+import type { SavedGame } from './saved-game';
 import { renderEvalBar } from './ui/eval-bar';
 import { populateControls, renderControls } from './ui/controls';
 import { renderMoveList } from './ui/move-list';
@@ -105,6 +106,16 @@ export interface GameControllerOptions {
   onDifficultyChange: (level: DifficultyLevel) => void;
   /** `Nová hra` would throw away a game in progress: the view asks first; false = keep playing. */
   confirmDiscard: () => Promise<boolean>;
+  /**
+   * Resume after a closed page: the view persists the game in progress after every ply
+   * (`null` = nothing to keep: the game ended, was left, or none is on). The view adds what
+   * only it knows (the opponent character) and may decline (a campaign game).
+   */
+  onSaveGame?: (game: SavedGame | null) => void;
+  /** A saved game from the last visit waits for the player's answer (resume or discard it). */
+  savedGamePending?: boolean;
+  /** `resumeGame` put the saved game on the board: the view shows its characters. */
+  onResume?: (game: SavedGame) => void;
   /**
    * Phase 21a: lesson mode ended because another mode took the board (`Nová hra`, a puzzle,
    * a friend's link…) — the view detaches the lesson board and hides the lesson panel.
@@ -220,6 +231,12 @@ export class GameController {
    * text in the status line. Null = no lesson.
    */
   private lessonStatus: string | null = null;
+  /**
+   * A game saved by the last visit is still waiting for the player's answer: the fresh
+   * board of this visit must not wipe it from storage (`resumeGame` / `discardSavedGame`
+   * end the wait; so does the first move of a new game, which overwrites it).
+   */
+  private savedPending: boolean;
 
   constructor(
     private readonly els: GameControllerElements,
@@ -231,6 +248,7 @@ export class GameController {
     this.difficultyLevel = isDifficultyLevel(options.difficulty) ? options.difficulty : DEFAULT_DIFFICULTY;
     this.undoBudget = options.undoLimit;
     this.undosLeft = options.undoLimit;
+    this.savedPending = options.savedGamePending === true;
     this.chess = new Chess();
     this.board = createBoardBridge(els.board, (from, to) => this.handleUserMove(from, to));
 
@@ -309,6 +327,101 @@ export class GameController {
     if (this.engineState === 'ready') this.engine.newGame();
     this.options.onNewGame(this.humanColor);
     this.afterPositionChange();
+  }
+
+  /**
+   * Puts a game saved by the last visit on the board: same position, side to move, colours,
+   * level and take-backs left; no `Hrát!` and no piece drop (it was already under way).
+   * False (and the saved game is dropped) when its moves do not replay.
+   */
+  async resumeGame(saved: SavedGame): Promise<boolean> {
+    const t = await this.beginTransition();
+    if (t !== this.transition) return false;
+    const probe = new Chess();
+    try {
+      for (const san of saved.sans) probe.move(san);
+    } catch (err) {
+      console.error('Saved game does not replay', err);
+      this.discardSavedGame();
+      return false;
+    }
+    if (probe.isGameOver()) {
+      this.discardSavedGame();
+      return false;
+    }
+    this.endLesson();
+    this.leaveRemote();
+    this.clearPuzzle();
+    this.disarmResign();
+    this.twoPlayer = saved.twoPlayer;
+    this.humanColor = saved.humanColor;
+    this.chess.reset();
+    for (const san of saved.sans) this.chess.move(san);
+    this.plies = saved.plies.map((p) => (p ? { ...p } : null));
+    this.preMove = null;
+    this.reviewPly = null;
+    this.record = null;
+    this.resigned = false;
+    this.training = false;
+    this.undosLeft = this.undoBudget === null ? null : Math.min(saved.undosLeft ?? this.undoBudget, this.undoBudget);
+    this.started = true;
+    this.savedPending = false;
+    if (isDifficultyLevel(saved.level) && saved.level !== this.difficultyLevel) {
+      this.difficultyLevel = saved.level;
+      this.options.onDifficultyChange(saved.level);
+      this.engineMode = 'stale';
+    }
+    this.ensurePlayOptions();
+    if (this.engineState === 'ready') this.engine.newGame();
+    this.options.onResume?.(saved);
+    this.afterPositionChange();
+    return true;
+  }
+
+  /** The player chose `Nová hra` over the saved game: forget it. */
+  discardSavedGame(): void {
+    this.savedPending = false;
+    this.options.onSaveGame?.(null);
+  }
+
+  /**
+   * Keeps `localStorage` in step with the board: the plain game in progress is saved after
+   * every ply; anything else (finished, left, puzzle, training, a link game, a review) clears
+   * it — except while a game from the last visit still waits for the player's answer.
+   */
+  private persistGame(): void {
+    const save = this.options.onSaveGame;
+    if (!save) return;
+    const plain =
+      this.lessonStatus === null &&
+      this.reviewPly === null &&
+      this.puzzle === null &&
+      !this.remote &&
+      !this.training &&
+      this.record === null &&
+      !this.resigned;
+    if (plain && this.started && this.chess.history().length > 0 && !this.status().over) {
+      this.savedPending = false;
+      const history = this.chess.history();
+      save({
+        v: 1,
+        savedAt: Date.now(),
+        sans: history,
+        humanColor: this.humanColor,
+        twoPlayer: this.twoPlayer,
+        level: this.difficultyLevel,
+        undosLeft: this.undosLeft,
+        plies: history.map((_, i) => {
+          const p = this.plies[i];
+          return p ? { ...p } : null;
+        }),
+        opponent: null,
+        player: null,
+      });
+      return;
+    }
+    if (this.savedPending) return;
+    save(null);
   }
 
   /**
@@ -461,6 +574,11 @@ export class GameController {
     return { over: true, text: `Vzdáno — vyhrává ${this.humanColor === 'w' ? 'černý' : 'bílý'}` };
   }
 
+  /** The current game is two people at one board (no engine). */
+  get twoPlayerGame(): boolean {
+    return this.twoPlayer;
+  }
+
   get isRemote(): boolean {
     return this.remote;
   }
@@ -512,6 +630,7 @@ export class GameController {
     this.humanColor = 'w';
     this.started = false;
     this.lessonStatus = status;
+    this.persistGame(); // the lesson took the board: a game left for it is not resumed later
     this.renderLessonChrome();
     return this.board.api;
   }
@@ -1111,6 +1230,7 @@ export class GameController {
       console.error(`Move ${from}->${to} rejected by chess.js`, err);
     }
     if (moved) this.notifyMove(true);
+    if (moved) this.persistGame(); // the move survives a page closed during its evaluation
     if (moved && this.remote) {
       const history = this.chess.history();
       this.options.onRemoteMove(history[history.length - 1], history.length - 1);
@@ -1311,6 +1431,7 @@ export class GameController {
       this.record = this.buildRecord(); // the game just ended: keep it (Phase 9)
       this.options.onGameRecord(this.record);
     }
+    this.persistGame();
     if (this.reviewPly !== null || this.puzzle !== null) return; // reviewing / puzzle: the engine stays out
     if (this.chess.turn() === this.humanColor) {
       if (this.feedbackActive(status)) this.startPreMoveAnalysis();

@@ -26,7 +26,8 @@ const DEFAULTS: readonly { key: string; old: string; fresh: string }[] = [
 ];
 
 /** Keys that do not count as "has used the app". */
-const NOT_USAGE = new Set(['skm.noAnalytics', UI_VERSION_KEY]);
+// skm.savedGame is written by a first visit too (a game closed mid-way): it must not make a new user look like a returning one.
+const NOT_USAGE = new Set(['skm.noAnalytics', UI_VERSION_KEY, 'skm.savedGame']);
 
 export type UiUser = 'known' | 'existing' | 'new' | 'unknown';
 

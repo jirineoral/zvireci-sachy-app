@@ -736,8 +736,13 @@ async function offerResume(saved: SavedGame, introDone: Promise<void>): Promise<
   const moveNo = Math.ceil(saved.sans.length / 2);
   const who = saved.twoPlayer ? 'Dva hráči' : `Hraješ za ${COLOR_NAME[saved.humanColor]}`;
   const resume = await promptResume(requireElement<HTMLDialogElement>(app, '.resume-dialog'), `${who}, ${moveNo}. tah. Chceš pokračovat?`);
-  if (resume) await game.resumeGame(saved);
-  else game.discardSavedGame();
+  // Another tab may have played on meanwhile: work from what storage holds now, and only
+  // forget it when it is still the game that was offered.
+  const current = readSavedGame(safeLocalStorage());
+  if (resume) {
+    if (current) await game.resumeGame(current);
+    else game.discardSavedGame(false);
+  } else game.discardSavedGame(current === null || current.savedAt === saved.savedAt);
 }
 
 /** "Ty: kůzlata (bílé) · Soupeř: hadi (černé)" — the resolved pair of the current game. */

@@ -379,9 +379,9 @@ export class GameController {
   }
 
   /** The player chose `Nová hra` over the saved game: forget it. */
-  discardSavedGame(): void {
+  discardSavedGame(clearStorage = true): void {
     this.savedPending = false;
-    this.options.onSaveGame?.(null);
+    if (clearStorage) this.options.onSaveGame?.(null);
   }
 
   /**

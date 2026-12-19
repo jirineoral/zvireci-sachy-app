@@ -433,6 +433,28 @@ for (const viewport of ['desktop', 'mobile']) {
   });
 }
 
+test('resume: in the Christmas season the randomly drawn characters come back', async ({ browser, url }) => {
+  const characters = (p) => p.evaluate(() => [...document.documentElement.classList].filter((c) => /-(white|black)-/.test(c)).sort().join(' '));
+  for (let run = 0; run < 3; run++) {
+    const { page, context, errors } = await newPage(browser, 'mobile', { date: '2026-12-19' });
+    await load(page, url);
+    await playOpening(page);
+    const before = await characters(page);
+    assert(before.length > 0, 'no character classes on <html>');
+    await page.close();
+    const page2 = await context.newPage();
+    page2.on('pageerror', (e) => errors.push(String(e)));
+    await load(page2, url);
+    await page2.waitForSelector('.resume-dialog[open]', { timeout: 10000 });
+    await page2.click('.resume-yes');
+    await page2.waitForSelector('.resume-dialog[open]', { state: 'hidden' });
+    await page2.waitForFunction(() => document.querySelectorAll('.move-list li > span.san').length > 0);
+    assert((await characters(page2)) === before, `characters differ after resume: ${before} -> ${await characters(page2)}`);
+    assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+    await context.close();
+  }
+});
+
 test('resume: "Nová hra" forgets the saved game; the next visit offers nothing', async ({ browser, url }) => {
   const { page, context, errors } = await newPage(browser, 'desktop');
   await load(page, url);

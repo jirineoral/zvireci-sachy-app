@@ -38,6 +38,7 @@ import { buildLessonPanel, OWL, teacherInfo } from './ui/lesson-panel';
 import { promptPromotion } from './ui/promotion-dialog';
 import { initUiVersion } from './ui-version';
 import { registerServiceWorker } from './pwa';
+import { initOfflineDownload } from './offline';
 
 registerServiceWorker(); // PWA (R12 step 1): production builds only, see src/pwa.ts
 
@@ -79,6 +80,11 @@ app.innerHTML = `
         <label>Nástup figurek <select class="drop-setting"></select></label>
         <label>Zvuky <select class="sound-setting"></select></label>
         <label>Sova čte nahlas <select class="speak-setting"></select></label>
+        <div class="offline-row" hidden>
+          <button type="button" class="offline-download">Stáhnout čtení nahlas pro offline</button>
+          <progress class="offline-progress" max="1" value="0" hidden></progress>
+          <p class="offline-status" role="status" aria-live="polite"></p>
+        </div>
         <button type="button" class="user-sets-open">Vlastní figurky…</button>
       </div>
     </details>
@@ -405,6 +411,16 @@ speakSelect.value = readSpeakSetting(safeLocalStorage()) ? 'on' : 'off';
 speakSelect.addEventListener('change', () => {
   writeSpeakSetting(safeLocalStorage(), speakSelect.value === 'on');
   if (speakSelect.value === 'off') stopSpeaking();
+});
+
+// Offline download (2026-12-19): all pieces, the engine and the read-aloud clips into the
+// service worker's caches - automatic in the home-screen app, a button here otherwise.
+initOfflineDownload({
+  row: requireElement<HTMLElement>(app, '.offline-row'),
+  button: requireElement<HTMLButtonElement>(app, '.offline-download'),
+  progress: requireElement<HTMLProgressElement>(app, '.offline-progress'),
+  status: requireElement<HTMLElement>(app, '.offline-status'),
+  storage: safeLocalStorage(),
 });
 function announcement(): Announcement {
   const manager = pieceSets;

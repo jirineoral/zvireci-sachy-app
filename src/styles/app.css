@@ -951,6 +951,50 @@ body {
   cursor: pointer;
 }
 
+/* Offline download (2026-12-19): looks like the "Vlastní figurky…" button below. */
+.offline-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  grid-column: 1 / -1;
+}
+
+.offline-row[hidden] {
+  display: none;
+}
+
+.offline-download {
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.9rem;
+  border: 1px solid #666;
+  border-radius: 6px;
+  background: transparent;
+  color: #eee;
+  cursor: pointer;
+}
+
+.offline-download:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.offline-progress {
+  width: 100%;
+  height: 8px;
+  accent-color: #2e7d32;
+}
+
+.offline-status {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #aaa;
+}
+
+.offline-status:empty {
+  display: none;
+}
+
 /* "Vlastní figurky" dialog (MVP M1-M3). */
 .user-sets-open {
   grid-column: 1 / -1;

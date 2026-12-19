@@ -12,9 +12,10 @@
  * directive is `connect-src`, not `media-src`), the shared AudioContext that sounds.ts unlocks
  * on the first pointerdown/keydown, and "never throws" — a 404, a CORS failure, an undecodable
  * format or an old browser without Web Audio all just mean the read-aloud button stays hidden,
- * never an error the child sees. Reading now needs the network (R2), unlike before when the
- * clips were same-origin and could be served by the service worker's cache — a clip simply
- * won't play offline; the button hides once the fetch fails, exactly like any other failure.
+ * never an error the child sees. Offline (2026-12-19): the service worker caches every clip that
+ * is played (cache-first, its own `skm-audio-*` cache) and can download all of them up front
+ * (src/offline.ts) — a clip that is in neither place simply won't play offline; the button
+ * hides once the fetch fails, exactly like any other failure.
  *
  * Only texts actually recorded (resolved with the "kuzlata" character — same default as the
  * video pipeline) have audio. `hasAudio` looks the *exact* text up in the manifest, so a child
@@ -29,12 +30,79 @@
  */
 import { getSharedAudioContext } from '../sounds';
 import manifestJson from './audio-manifest.json';
+import { clipUrl, isVoiceFormat, VOICE_FORMATS, type VoiceFormat } from './audio-urls';
 import { pronounce } from './pronounce';
 
-/** Same R2 bucket/domain as the lesson videos (src/lessons/videos.ts); different prefix. */
-const AUDIO_BASE_URL = 'https://videa.zvirecisachy.cz/lesson-audio/';
-
 export const SPEAK_STORAGE_KEY = 'skm.speak';
+
+/**
+ * The clip format this browser decoded last time (`ogg` or `m4a`). Tried first, so Safari/iOS
+ * (which may not decode Opus) does not request a useless .ogg before every .m4a, and the
+ * offline download (src/offline.ts) fetches only the one format this device actually plays.
+ */
+export const VOICE_FORMAT_STORAGE_KEY = 'skm.voiceFormat';
+
+function storage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function readVoiceFormat(): VoiceFormat | null {
+  try {
+    const value = storage()?.getItem(VOICE_FORMAT_STORAGE_KEY);
+    return isVoiceFormat(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberVoiceFormat(format: VoiceFormat): void {
+  try {
+    if (readVoiceFormat() !== format) storage()?.setItem(VOICE_FORMAT_STORAGE_KEY, format);
+  } catch {
+    // storage blocked: just probe again next time
+  }
+}
+
+/** The remembered format first, then the rest in the default order. */
+function formatsToTry(): VoiceFormat[] {
+  const preferred = readVoiceFormat();
+  return preferred ? [preferred, ...VOICE_FORMATS.filter((f) => f !== preferred)] : [...VOICE_FORMATS];
+}
+
+/**
+ * Which clip format this browser can decode, the same way `loadBuffer` would find out:
+ * the remembered one, else decode one real clip per format (an OfflineAudioContext, so no
+ * user gesture is needed). Null when no clip could be fetched (offline, R2 down) — try later.
+ */
+export async function detectVoiceFormat(): Promise<VoiceFormat | null> {
+  const known = readVoiceFormat();
+  if (known) return known;
+  const hash = MANIFEST.values().next().value;
+  const Ctor =
+    (window as unknown as { OfflineAudioContext?: typeof OfflineAudioContext }).OfflineAudioContext ??
+    (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+  if (!hash || !Ctor) return null;
+  let reachable = false;
+  for (const format of VOICE_FORMATS) {
+    try {
+      const res = await fetch(clipUrl(hash, format));
+      if (!res.ok) continue;
+      reachable = true;
+      const bytes = await res.arrayBuffer();
+      await new Ctor(1, 1, 44100).decodeAudioData(bytes);
+      rememberVoiceFormat(format);
+      return format;
+    } catch {
+      continue;
+    }
+  }
+  // Fetched but nothing decoded: AAC is what Safari/iOS falls back to, so download that.
+  return reachable ? 'm4a' : null;
+}
 
 /** Default OFF: read-aloud is an opt-in pilot, unlike the sound effects. */
 export function readSpeakSetting(storage: Storage | null): boolean {
@@ -73,7 +141,6 @@ interface VoiceState {
 
 let state: VoiceState | null = null;
 
-const FORMATS = ['ogg', 'm4a'];
 /** Decoded PCM is ~1 MB/clip; keep only the most recently used few, not all 1000+ forever. */
 const MAX_CACHED_BUFFERS = 10;
 
@@ -146,12 +213,14 @@ async function loadBuffer(hash: string): Promise<AudioBuffer | null> {
   if (pending) return pending;
 
   const promise = (async (): Promise<AudioBuffer | null> => {
-    for (const ext of FORMATS) {
+    for (const format of formatsToTry()) {
       try {
-        const res = await fetch(`${AUDIO_BASE_URL}${hash}.${ext}`);
+        const res = await fetch(clipUrl(hash, format));
         if (!res.ok) continue;
         const bytes = await res.arrayBuffer();
-        return await ctx.decodeAudioData(bytes);
+        const buffer = await ctx.decodeAudioData(bytes);
+        rememberVoiceFormat(format);
+        return buffer;
       } catch {
         continue; // this format isn't there, the browser can't decode it, a CORS/network failure — try the next
       }

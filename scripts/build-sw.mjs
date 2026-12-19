@@ -11,11 +11,43 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import './ts-hooks.mjs';
+// The same module the app builds its read-aloud clip URLs with (src/lessons/voice.ts), so the
+// service worker's offline audio list can never drift from what the app actually requests.
+const { AUDIO_BASE_URL, VOICE_FORMATS, clipUrl } = await import('../src/lessons/audio-urls.ts');
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DIST = join(ROOT, 'dist');
 const TEMPLATE = join(ROOT, 'scripts/sw-template.js');
 const OUT = join(DIST, 'sw.js');
+const AUDIO_MANIFEST = join(ROOT, 'src/lessons/audio-manifest.json');
+
+// Average clip size per format, measured on R2 on 2026-12-19 (25 random clips: .ogg ~25.5 kB,
+// .m4a ~41.4 kB). Only used for the size shown on the "download for offline" button; the
+// download itself uses the real list below.
+const AUDIO_BYTES_PER_CLIP = { ogg: 25_500, m4a: 41_400 };
+
+// Same-origin files fetched (non-fatally) while the worker installs, into the runtime/engine
+// caches, if they are not cached yet. A first visit loads most of these BEFORE the worker
+// controls the page, so the runtime strategies never see them - without this the app would
+// boot offline with no engine, no splash, no lesson owl, no sounds and no default pieces.
+// Only on a first install (or an engine upgrade) does this cost anything: later deploys find
+// them already cached (skm-runtime and skm-engine-* outlive ordinary deploys).
+function shouldWarm(relPath) {
+  if (relPath.endsWith('.md')) return false;
+  if (relPath.startsWith('engine/') && relPath.endsWith('.wasm')) return true;
+  if (/^(splash|lessons|sounds|puzzles)\//.test(relPath)) return true;
+  if (relPath === 'piece-sets/sets.json' || relPath === 'piece-sets/animals/animals.json') return true;
+  // The default pair (src/piece-sets.ts DEFAULT_ANIMAL and its partner).
+  return relPath.startsWith('piece-sets/animals/kuzlata/') || relPath.startsWith('piece-sets/animals/zabky/');
+}
+
+// The rest of the offline pack, fetched only by the explicit / home-screen offline download
+// (src/offline.ts): every piece set (campaign opponents use all the animals) plus the warm list.
+function shouldPack(relPath) {
+  if (relPath.endsWith('.md')) return false;
+  return shouldWarm(relPath) || relPath.startsWith('piece-sets/');
+}
 
 // The app shell: small, same-origin, needed to boot the UI and start an engine search.
 // Everything else (the Stockfish .wasm; piece-sets/lessons/puzzles/sounds/splash) is
@@ -75,19 +107,52 @@ function main() {
   // point at the same bytes, so precache both under the URLs a request could plausibly use.
   const urls = ['/', ...precacheFiles.map((p) => `/${p}`)];
 
+  // Read-aloud audio (src/lessons/audio-manifest.json -> src/lessons/audio-urls.ts). Its cache
+  // is versioned by the clip list itself, never by the build: a deploy that does not touch the
+  // lesson audio keeps the ~30-50 MB already downloaded. Clip names are content hashes, so a
+  // changed list only means some clips came or went; the worker carries the rest over.
+  const manifest = JSON.parse(readFileSync(AUDIO_MANIFEST, 'utf-8'));
+  const audioHashes = [...new Set(Object.values(manifest.entries ?? {}))].sort();
+  if (audioHashes.some((h) => !/^[0-9a-f]{16}$/.test(h))) throw new Error('build-sw: unexpected hash in audio-manifest.json');
+  const audioVersion = createHash('sha256')
+    .update(JSON.stringify({ base: AUDIO_BASE_URL, voice: manifest.voice, formats: VOICE_FORMATS, hashes: audioHashes }))
+    .digest('hex')
+    .slice(0, 12);
+  // Fail the build if the shared URL scheme ever stops being "<base><hash>.<format>", which is
+  // what the worker's own URL check (sw-template.js, audioHashOf) relies on.
+  if (clipUrl('0123456789abcdef', 'ogg') !== `${AUDIO_BASE_URL}0123456789abcdef.ogg`) throw new Error('build-sw: clipUrl scheme changed');
+
+  const warmUrls = allFiles.filter(shouldWarm).sort().map((p) => `/${p}`);
+  const packFiles = allFiles.filter(shouldPack).sort();
+  const packBytes = packFiles.reduce((sum, p) => sum + statSync(join(DIST, p)).size, 0);
+
   const template = readFileSync(TEMPLATE, 'utf-8');
-  const sw = template
-    .replace('__CACHE_VERSION__', version)
-    .replace('__ENGINE_VERSION__', engineVersion)
-    .replace('__PRECACHE_URLS__', JSON.stringify(urls));
+  const fill = (text, placeholder, value) => {
+    if (!text.includes(placeholder)) throw new Error(`build-sw: ${placeholder} missing from the template`);
+    return text.replace(placeholder, () => value);
+  };
+  let sw = template;
+  sw = fill(sw, '__CACHE_VERSION__', version);
+  sw = fill(sw, '__ENGINE_VERSION__', engineVersion);
+  sw = fill(sw, '__PRECACHE_URLS__', JSON.stringify(urls));
+  sw = fill(sw, '__WARM_URLS__', JSON.stringify(warmUrls));
+  // [path, bytes] - the sizes only feed the "asi N MB" estimate of what is still missing.
+  sw = fill(sw, '__PACK_FILES__', JSON.stringify(packFiles.map((p) => [`/${p}`, statSync(join(DIST, p)).size])));
+  sw = fill(sw, '__AUDIO_VERSION__', audioVersion);
+  sw = fill(sw, '__AUDIO_BASE_URL__', JSON.stringify(AUDIO_BASE_URL));
+  sw = fill(sw, '__AUDIO_FORMATS__', JSON.stringify(VOICE_FORMATS));
+  sw = fill(sw, '__AUDIO_HASHES__', JSON.stringify(audioHashes));
+  sw = fill(sw, '__AUDIO_BYTES_PER_CLIP__', JSON.stringify(AUDIO_BYTES_PER_CLIP));
   writeFileSync(OUT, sw);
 
   const wasmPath = allFiles.find((f) => f.endsWith('.wasm'));
   const wasmBytes = wasmPath ? statSync(join(DIST, wasmPath)).size : 0;
   console.log(`build-sw: dist/sw.js written - version ${version}, ${precacheFiles.length} files precached (${(totalBytes / 1024).toFixed(0)} kB)`);
   console.log(`build-sw: engine version ${engineVersion} (${engineFiles.length} files) - not precached, cached on first use`);
+  console.log(`build-sw: install warms ${warmUrls.length} files; offline pack ${packFiles.length} files (${(packBytes / 1024 / 1024).toFixed(1)} MB)`);
+  console.log(`build-sw: audio version ${audioVersion} (${audioHashes.length} clips per format)`);
   if (wasmPath) {
-    console.log(`build-sw: NOT precached - ${wasmPath} (${(wasmBytes / 1024 / 1024).toFixed(1)} MB); cached on first use instead`);
+    console.log(`build-sw: NOT precached - ${wasmPath} (${(wasmBytes / 1024 / 1024).toFixed(1)} MB); warmed at install / cached on first use instead`);
   }
 }
 

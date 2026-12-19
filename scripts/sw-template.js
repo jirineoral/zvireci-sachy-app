@@ -341,11 +341,12 @@ async function warmCaches() {
   try {
     const have = await cachedUrlSet([CACHE_NAME, ENGINE_CACHE_NAME, RUNTIME_CACHE_NAME]);
     const missing = WARM_URLS.filter((path) => !have.has(absolute(path)));
-    // Default cache mode: a first visit has just loaded most of these, so the HTTP cache
-    // usually answers without touching the network again.
+    // `no-cache`: revalidate with the server (cheap 304 for what a first visit just loaded)
+    // so a stale HTTP-cache copy - e.g. an old .wasm within GitHub Pages' max-age=600 after an
+    // engine upgrade - is never stored under the new version's cache-first entry.
     await runPool(missing, DOWNLOAD_CONCURRENCY, async (path) => {
       try {
-        await putInCache(cacheNameFor(path), absolute(path), await fetch(path));
+        await putInCache(cacheNameFor(path), absolute(path), await fetch(path, { cache: 'no-cache' }));
       } catch {
         // cached on first use instead
       }
@@ -410,6 +411,12 @@ function packItems(format) {
 const sumBytes = (items) => items.reduce((sum, item) => sum + item[3], 0);
 const countAudio = (items) => items.filter((item) => item[2]).length;
 
+/** True once a newer worker has taken over (this one is `redundant`). */
+function superseded() {
+  const me = self.serviceWorker; // ServiceWorkerGlobalScope.serviceWorker (Chrome 120+, Safari 16.4+)
+  return me ? me.state === 'redundant' : false; // older engines: no check, the run just finishes
+}
+
 /** The download in progress (one at a time, whatever the format), or null. */
 let job = null;
 
@@ -453,10 +460,13 @@ function startDownload(format) {
     bytes = pending.bytes;
     await broadcast(progress());
     await runPool(pending.missing, DOWNLOAD_CONCURRENCY, async ([url, cacheName, crossOrigin, size]) => {
+      // Replaced by a newer worker ("Obnovit"): stop, so this one neither races the new run
+      // nor re-creates caches the new worker's `activate` has just deleted.
+      if (superseded()) return;
       let stored = false;
       for (let attempt = 0; attempt < 2 && !stored; attempt++) {
         try {
-          const response = await fetch(url, crossOrigin ? { mode: 'cors', credentials: 'omit' } : {});
+          const response = await fetch(url, crossOrigin ? { mode: 'cors', credentials: 'omit' } : { cache: 'no-cache' });
           stored = await putInCache(cacheName, url, response, crossOrigin);
         } catch {
           // offline / network error: retry once, then count it as failed

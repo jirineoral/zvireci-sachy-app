@@ -225,11 +225,20 @@ export function initOfflineDownload(controls: OfflineControls): void {
 
   navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
     if (!isProgressMessage(event.data)) return;
+    // Only the worker that controls this page: after "Obnovit" an outgoing (redundant) worker
+    // may still be finishing its own run and must not flip the UI to "✓ Staženo".
+    const controller = navigator.serviceWorker.controller;
+    if (controller && event.source && event.source !== controller) return;
     last = event.data;
     lastMessageAt = Date.now();
     if (last.state === 'done') {
       wanted = false;
       stopWatchdog();
+    } else if (last.state === 'running') {
+      // A run started elsewhere (before a reload, another tab): watch it too, so a worker the
+      // browser stops mid-way is asked to resume instead of the button hanging on "Stahuji…".
+      wanted = true;
+      startWatchdog(last.format);
     } else if (last.state === 'error') {
       // Finished with some files failed (flaky network): the watchdog asks again later, but
       // not forever - a file that keeps failing must not make the phone retry all day.

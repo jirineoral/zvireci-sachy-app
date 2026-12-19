@@ -88,8 +88,11 @@ export async function detectVoiceFormat(): Promise<VoiceFormat | null> {
   if (!hash || !Ctor) return null;
   let reachable = false;
   for (const format of VOICE_FORMATS) {
+    // A bad mobile connection must not leave the download button on "Připravuji…" forever.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15_000);
     try {
-      const res = await fetch(clipUrl(hash, format));
+      const res = await fetch(clipUrl(hash, format), { signal: controller.signal });
       if (!res.ok) continue;
       reachable = true;
       const bytes = await res.arrayBuffer();
@@ -98,6 +101,8 @@ export async function detectVoiceFormat(): Promise<VoiceFormat | null> {
       return format;
     } catch {
       continue;
+    } finally {
+      clearTimeout(timer);
     }
   }
   // Fetched but nothing decoded: AAC is what Safari/iOS falls back to, so download that.

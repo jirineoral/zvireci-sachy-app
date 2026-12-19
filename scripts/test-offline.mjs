@@ -95,7 +95,7 @@ try {
       const type = url.endsWith('.ogg') ? 'audio/ogg' : 'audio/mp4';
       return route.fulfill({
         status: 200,
-        headers: { 'content-type': type, 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=31536000, immutable', 'accept-ranges': 'bytes' },
+        headers: { 'content-type': type, 'access-control-allow-origin': '*', vary: 'Origin', 'cache-control': 'public, max-age=31536000, immutable', 'accept-ranges': 'bytes' },
         body: WAV,
       });
     }
@@ -157,6 +157,7 @@ try {
   await page.waitForFunction(() => /✓ Staženo/.test(document.querySelector('.offline-status')?.textContent ?? ''), null, { timeout: 30000 });
 
   step('offline game: the engine answers (wasm from the cache)');
+  await page.selectOption('select.side', 'w'); // the default may be "náhodně": play white
   await page.click('.board-start');
   await page.waitForSelector('.board-start', { state: 'hidden' });
   await clickSquare(page, 'e2');

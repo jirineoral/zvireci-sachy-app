@@ -22,6 +22,8 @@ import { initSounds, play, readSoundSetting, writeSoundSetting } from './sounds'
 import { initVoice, readSpeakSetting, stopSpeaking, writeSpeakSetting } from './lessons/voice';
 import { campaignStep, moveInOrder, readCampaign, recordCampaignGame, resetProgress, skipOpponent, writeCampaign, type CampaignState } from './campaign';
 import { DEFAULT_DIFFICULTY, interpolateDifficulty, isDifficultyLevel, type Difficulty, type DifficultyLevel } from './difficulty';
+import { promptResume } from './ui/resume-dialog';
+import { readSavedGame, writeSavedGame, type SavedGame } from './saved-game';
 import { createIntro, readIntroSetting, shownThisSession, writeIntroSetting } from './intro/intro';
 import { buildIntroPool } from './intro/pool';
 import { guardDialog, requireElement } from './ui/dom';
@@ -69,6 +71,7 @@ app.innerHTML = `
     <details class="settings" open>
       <summary>⚙ Nastavení</summary>
       <div class="controls">
+        <label class="christmas-setting" hidden><span><span aria-hidden="true">🎄</span> Vánoce</span> <input type="checkbox" role="switch" class="christmas switch" /></label>
         <label>Hraju za <select class="animal"></select></label>
         <label>Soupeř <select class="opponent"></select></label>
         <label>Barva <select class="side"></select></label>
@@ -149,6 +152,7 @@ app.innerHTML = `
     </footer>
   </aside>
   <dialog class="promotion-dialog"></dialog>
+  <dialog class="resume-dialog"></dialog>
   <dialog class="user-sets-dialog"></dialog>
   <dialog class="games-dialog"></dialog>
   <dialog class="campaign-dialog"></dialog>
@@ -172,6 +176,8 @@ const DIFFICULTY_STORAGE_KEY = 'skm.difficulty';
 // U1 §8.1: beginner defaults for genuinely new users only — decided before any setting is
 // read (localStorage at once; a browser with no `skm.*` key also asks IndexedDB for saved games).
 const uiVersion = initUiVersion(safeLocalStorage());
+// A game left in the middle by the last visit (offered once the board is up, see offerResume).
+const savedAtBoot: SavedGame | null = readSavedGame(safeLocalStorage());
 /** What the board holds, for the matchup line (a puzzle or an ending is never "two players"). */
 let boardMode: 'play' | 'puzzle' | 'training' | 'lesson' = 'play';
 
@@ -233,6 +239,24 @@ controller = new GameController(
     difficulty: readDifficultySetting(),
     onDifficultyChange: writeDifficultySetting,
     confirmDiscard: () => confirmDiscard(requireElement<HTMLElement>(app, '.buttons')),
+    savedGamePending: savedAtBoot !== null,
+    onSaveGame: (saved) => {
+      // A campaign game is not resumed (its opponent and strength live only in the session).
+      if (saved === null || campaignOpponent !== null) {
+        writeSavedGame(safeLocalStorage(), null);
+        return;
+      }
+      const opponent = pieceSets?.animalOf(saved.humanColor === 'w' ? 'b' : 'w')?.id ?? null;
+      const player = pieceSets?.animalOf(saved.humanColor)?.id ?? null;
+      writeSavedGame(safeLocalStorage(), { ...saved, opponent, player });
+    },
+    onResume: (saved) => {
+      boardMode = 'play';
+      endgamePanel.close();
+      pieceSets?.restoreGame(saved.humanColor, saved.opponent, saved.player);
+      renderMatchup();
+      onBoardStart();
+    },
     // Voices, colour preference and the drawn pair live in the piece-set manager, which
     // loads after the controller exists (hence the late lookups).
     voiceOf: (color) => pieceSets?.animalOf(color) ?? null,
@@ -431,7 +455,7 @@ function announcement(): Announcement {
   const me = manager.animalOf(manager.humanColor)?.name ?? '?';
   const them = manager.animalOf(manager.humanColor === 'w' ? 'b' : 'w')?.name ?? '?';
   const line1 = `${me} vs. ${them}`.toLocaleUpperCase('cs-CZ');
-  const step = campaignOpponent && campaignState ? campaignStep(campaignState, manager.animals, manager.animal, campaignOpponent) : null;
+  const step = campaignOpponent && campaignState ? campaignStep(campaignState, manager.allAnimals, manager.campaignPlayer, campaignOpponent) : null;
   return step ? { line1, line2: `soupeř ${step.index + 1} z ${step.total}` } : { line1 };
 }
 
@@ -688,6 +712,7 @@ void openUserSetStore()
     wireCampaign(manager, rerender);
     const dialog = buildUserSetsDialog({ dialog: userSetsDialog, store, manager, onChanged: rerender });
     userSetsButton.addEventListener('click', () => dialog.open());
+    let introDone: Promise<void> = Promise.resolve();
     if (introWanted) {
       const library = manager.families.find((f) => f.library);
       const pool = buildIntroPool({
@@ -696,7 +721,7 @@ void openUserSetStore()
         animals: library?.library?.animals ?? [],
         userSets,
       });
-      void intro.start(pool);
+      introDone = intro.start(pool).catch((err) => console.error('intro failed', err));
     }
     // The controller opened its first game before the preferences were known: draw again
     // (no move has been played yet; a new game is what a colour change means anyway) —
@@ -707,12 +732,34 @@ void openUserSetStore()
       manager.startGame(game.humanSide);
       renderMatchup();
     } else {
-      void game.newGame().catch((err) => console.error('newGame failed', err));
+      void game
+        .newGame()
+        .then(() => (savedAtBoot ? offerResume(savedAtBoot, introDone) : undefined))
+        .catch((err) => console.error('newGame failed', err));
     }
   })
   .catch((err) => console.error('Piece sets failed to initialise', err));
 
 const COLOR_NAME: Record<'w' | 'b', string> = { w: 'bílé', b: 'černé' };
+
+/**
+ * After the intro: the last visit ended in the middle of a game — continue it or start anew.
+ * Skipped (the saved game stays for the next visit) when a game over a link took the board.
+ */
+async function offerResume(saved: SavedGame, introDone: Promise<void>): Promise<void> {
+  await introDone;
+  if (game.isRemote || friendPanel.active || !game.preGame) return;
+  const moveNo = Math.ceil(saved.sans.length / 2);
+  const who = saved.twoPlayer ? 'Dva hráči' : `Hraješ za ${COLOR_NAME[saved.humanColor]}`;
+  const resume = await promptResume(requireElement<HTMLDialogElement>(app, '.resume-dialog'), `${who}, ${moveNo}. tah. Chceš pokračovat?`);
+  // Another tab may have played on meanwhile: work from what storage holds now, and only
+  // forget it when it is still the game that was offered.
+  const current = readSavedGame(safeLocalStorage());
+  if (resume) {
+    if (current) await game.resumeGame(current);
+    else game.discardSavedGame(false);
+  } else game.discardSavedGame(current === null || current.savedAt === saved.savedAt);
+}
 
 /** "Ty: kůzlata (bílé) · Soupeř: hadi (černé)" — the resolved pair of the current game. */
 function renderMatchup(): void {
@@ -732,7 +779,7 @@ function renderMatchup(): void {
     matchupEl.textContent = '';
     return;
   }
-  if (manager.colorPreference === 'two' && boardMode === 'play') {
+  if (game.twoPlayerGame && boardMode === 'play') {
     matchupEl.textContent = `Dva hráči · ${COLOR_NAME[manager.humanColor]}: ${me?.name ?? '?'} · ${COLOR_NAME[other]}: ${them?.name ?? '?'}`;
     return;
   }
@@ -756,11 +803,25 @@ function wirePieceSetSelects(manager: PieceSetManager): () => void {
     familySelect.value = manager.familyId ?? manager.families[0].id;
     sideSelect.value = manager.colorPreference;
     if (manager.isLibrary) {
-      animalSelect.replaceChildren(...manager.animals.map((a) => new Option(a.za, a.id)));
-      animalSelect.value = manager.animal;
-      animalSelect.disabled = false;
-      opponentSelect.replaceChildren(new Option('náhodně', 'random'), ...manager.animals.map((a) => new Option(a.name, a.id)));
-      opponentSelect.value = campaignOpponent ?? manager.opponentPreference;
+      // The running game's character can lie outside the theme's list (a Christmas-theme campaign plays the
+      // standard-theme character; a theme changed mid-game keeps the game's characters): show it as an extra,
+      // disabled entry so the select never goes blank. The campaign also locks the whole select.
+      const runningCharacter = manager.animals.some((a) => a.id === manager.animal) ? undefined : manager.allAnimals.find((a) => a.id === manager.animal);
+      animalSelect.replaceChildren(
+        ...(runningCharacter ? [Object.assign(new Option(runningCharacter.za, runningCharacter.id), { disabled: true })] : []),
+        // The Christmas theme offers a random player character (a new draw every game; the matchup line names it).
+        ...(manager.theme === 'christmas' ? [new Option('náhodně', 'random')] : []),
+        ...manager.animals.map((a) => new Option(a.za, a.id)),
+      );
+      animalSelect.value = !runningCharacter && manager.animalPreference === 'random' ? 'random' : manager.animal;
+      animalSelect.disabled = runningCharacter !== undefined && campaignOpponent !== null;
+      animalSelect.title = runningCharacter ? (campaignOpponent !== null ? 'Kampaň hraje za postavičku ze Standardního tématu' : 'Rozehraná hra hraje dál s touto postavičkou') : '';
+      // The campaign plays ordinary characters even in the Christmas theme, whose pickers hide them:
+      // the campaign's opponent shows as an extra (disabled) entry.
+      const campaignOpponentAnimal = campaignOpponent !== null && !manager.animals.some((a) => a.id === campaignOpponent) ? manager.allAnimals.find((a) => a.id === campaignOpponent) : undefined;
+      opponentSelect.replaceChildren(new Option('náhodně', 'random'), ...(campaignOpponentAnimal ? [campaignOpponentAnimal] : []).concat(manager.animals).map((a) => new Option(a.name, a.id)));
+      const wantedOpponent = campaignOpponent ?? manager.opponentPreference;
+      opponentSelect.value = wantedOpponent === 'random' || opponentSelect.querySelector(`option[value="${wantedOpponent}"]`) ? wantedOpponent : 'random';
       opponentSelect.disabled = campaignOpponent !== null;
       opponentSelect.title = campaignOpponent !== null ? 'Soupeře určuje kampaň' : '';
       const me = manager.animalOf(manager.humanColor);
@@ -776,6 +837,16 @@ function wirePieceSetSelects(manager: PieceSetManager): () => void {
     renderMatchup();
   };
 
+  // Theme switch: shown only while seasonal characters are available (season or dev site).
+  const themeLabel = requireElement<HTMLElement>(app, '.christmas-setting');
+  const themeSwitch = requireElement<HTMLInputElement>(app, '.christmas');
+  themeSwitch.checked = manager.theme === 'christmas';
+  themeLabel.hidden = !manager.hasSeasonal;
+  themeSwitch.addEventListener('change', () => {
+    manager.setTheme(themeSwitch.checked ? 'christmas' : 'standard', game.gameInProgress || (game.isRemote && game.anythingInProgress));
+    campaignHooks?.afterAnimalChange();
+    render();
+  });
   familySelect.addEventListener('change', () => {
     manager.setFamily(familySelect.value);
     render();
@@ -820,15 +891,15 @@ const campaignOpenBtn = requireElement<HTMLButtonElement>(app, '.campaign-open')
 const campaignButton = requireElement<HTMLButtonElement>(app, '.campaign');
 
 function wireCampaign(manager: PieceSetManager, rerenderSelects: () => void): void {
-  const state: CampaignState = readCampaign(safeLocalStorage(), manager.animals);
+  const state: CampaignState = readCampaign(safeLocalStorage(), manager.allAnimals);
   campaignState = state;
   const save = (): void => writeCampaign(safeLocalStorage(), state);
   const other = (): 'w' | 'b' => (manager.humanColor === 'w' ? 'b' : 'w');
-  const nextUndefeated = (): string | null => campaignStep(state, manager.animals, manager.animal)?.animal.id ?? null;
+  const nextUndefeated = (): string | null => campaignStep(state, manager.allAnimals, manager.campaignPlayer)?.animal.id ?? null;
 
   /** Sets the engine strength of the step `opponentId` occupies; false when it is not an opponent. */
   const strengthOf = (opponentId: string): Difficulty | null => {
-    const step = campaignStep(state, manager.animals, manager.animal, opponentId);
+    const step = campaignStep(state, manager.allAnimals, manager.campaignPlayer, opponentId);
     return step ? interpolateDifficulty(step.x) : null;
   };
   const applyStrength = (opponentId: string): boolean => {
@@ -841,8 +912,8 @@ function wireCampaign(manager: PieceSetManager, rerenderSelects: () => void): vo
   const renderBar = (): void => {
     campaignBar.hidden = campaignOpponent === null;
     if (campaignOpponent === null) return;
-    const step = campaignStep(state, manager.animals, manager.animal, campaignOpponent);
-    const next = campaignNext ? manager.animals.find((a) => a.id === campaignNext) : null;
+    const step = campaignStep(state, manager.allAnimals, manager.campaignPlayer, campaignOpponent);
+    const next = campaignNext ? manager.allAnimals.find((a) => a.id === campaignNext) : null;
     const done = nextUndefeated() === null;
     const losses = step ? (state.losses[step.animal.id] ?? 0) : 0;
     campaignText.textContent = !step
@@ -873,7 +944,7 @@ function wireCampaign(manager: PieceSetManager, rerenderSelects: () => void): vo
   const leave = (): void => {
     campaignOpponent = null;
     campaignNext = null;
-    manager.forceOpponent(null);
+    manager.forceOpponent(null, game.gameInProgress); // a running game keeps its characters
     void game.setDifficultyOverride(null).catch((err) => console.error('setDifficultyOverride failed', err));
     rerenderSelects();
     renderBar();
@@ -882,8 +953,8 @@ function wireCampaign(manager: PieceSetManager, rerenderSelects: () => void): vo
   const dialog = buildCampaignDialog({
     dialog: requireElement<HTMLDialogElement>(app, '.campaign-dialog'),
     state: () => state,
-    animals: () => manager.animals,
-    playerId: () => manager.animal,
+    animals: () => manager.allAnimals,
+    playerId: () => manager.campaignPlayer,
     currentOpponent: () => campaignOpponent,
     image: (id) => manager.characterImage(id, 'light', 'K'),
     play,
@@ -895,7 +966,7 @@ function wireCampaign(manager: PieceSetManager, rerenderSelects: () => void): vo
       dialog.render();
     },
     move: (id, delta) => {
-      if (!moveInOrder(state, id, delta, manager.animal)) return;
+      if (!moveInOrder(state, id, delta, manager.campaignPlayer)) return;
       save();
       if (campaignOpponent) applyStrength(campaignOpponent); // the step number may have changed
       renderBar();
@@ -949,7 +1020,7 @@ function wireCampaign(manager: PieceSetManager, rerenderSelects: () => void): vo
     },
     afterAnimalChange: () => {
       if (campaignOpponent === null) return;
-      if (campaignOpponent === manager.animal) {
+      if (campaignOpponent === manager.campaignPlayer) {
         const next = nextUndefeated();
         if (next === null) {
           leave();

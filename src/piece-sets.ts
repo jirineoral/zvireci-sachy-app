@@ -34,6 +34,25 @@ export interface Animal {
   hurt: string;
   /** Six difficulty labels, weakest first; null = the default (frog) ladder names. */
   levels: string[] | null;
+  /** Seasonal character: offered only between these days (inclusive, "MM-DD"); null = always. */
+  season: Season | null;
+}
+
+/** A yearly window of days, "MM-DD" each; `from` after `to` wraps over the new year. */
+export interface Season {
+  from: string;
+  to: string;
+}
+
+const SEASON_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+
+/** Characters a random opponent draw never picks (still choosable by hand). */
+const NOT_RANDOM_OPPONENTS: ReadonlySet<string> = new Set(['jezulatka']);
+
+/** True when `date` (local time) falls inside the yearly window, both ends included. */
+export function inSeason(season: Season, date: Date): boolean {
+  const day = `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  return season.from <= season.to ? day >= season.from && day <= season.to : day >= season.from || day <= season.to;
 }
 
 export interface AnimalLibrary {
@@ -75,6 +94,8 @@ const USER_BOARD = { light: '#dce6f0', dark: '#8fa3bd' };
 export type ColorPreference = 'random' | Color | 'two';
 /** 'random' or a character id. */
 export type OpponentPreference = string;
+/** Character theme: ordinary animals + the normal board, or only the seasonal characters + the fir-green board. */
+export type Theme = 'standard' | 'christmas';
 
 export interface PieceSetManager {
   readonly families: readonly PieceFamily[];
@@ -82,8 +103,29 @@ export interface PieceSetManager {
   /** True when the current family is a loaded character library. */
   readonly isLibrary: boolean;
   readonly animals: readonly Animal[];
+  /** Every character of the library regardless of the theme (campaign ladder, lookups); [] outside a library. */
+  readonly allAnimals: readonly Animal[];
+  /** True when the library has seasonal characters available now (the theme switch is shown). */
+  readonly hasSeasonal: boolean;
+  /**
+   * The effective theme: 'christmas' only while the stored choice (default Christmas) is on AND
+   * seasonal characters are available (season or dev site); otherwise always 'standard'.
+   */
+  readonly theme: Theme;
+  /**
+   * `gameRunning`: the characters of the running game stay as they are, the theme applies to
+   * the next game (the board palette changes at once). No-op without seasonal characters.
+   */
+  setTheme(theme: Theme, gameRunning?: boolean): void;
   /** The player's character id (library) / pair animal (pair families). */
   readonly animal: string;
+  /** The player's choice in the current theme: a character id, or 'random' (Christmas theme only; drawn per game). */
+  readonly animalPreference: string;
+  /**
+   * The character the player has in the campaign: always the standard-theme choice (the campaign
+   * ladder has ordinary characters only), whatever the theme is. Equals `animal` in the standard theme.
+   */
+  readonly campaignPlayer: string;
   readonly opponentPreference: OpponentPreference;
   readonly colorPreference: ColorPreference;
   /** The colour the human plays in the current game. */
@@ -99,10 +141,16 @@ export interface PieceSetManager {
   /** A new game starts with this colour: re-draws a random opponent, re-applies the styling. */
   startGame(color: Color): void;
   /**
+   * A game from the last visit is put back: the same colour and, when the character still
+   * exists in the current family, the same opponent (else a fresh draw). Nothing is stored.
+   */
+  restoreGame(color: Color, opponentId: string | null, playerId: string | null): void;
+  /**
    * Campaign (Phase 11): the next games are against this character regardless of the
    * stored preference; null lifts it. Not persisted. Applies to the view at once.
+   * `gameRunning` (when lifting): the running game keeps its characters until the next game starts.
    */
-  forceOpponent(id: string | null): void;
+  forceOpponent(id: string | null, gameRunning?: boolean): void;
   /** Same-origin URL of a character's piece image (library families only). */
   characterImage(id: string, variant: 'light' | 'dark', role: 'K' | 'Q' | 'R' | 'B' | 'N' | 'P'): string | null;
   /** Adds or replaces the player's own set as a family and selects it. */
@@ -124,12 +172,22 @@ export const FAMILY_STORAGE_KEY = 'skm.pieceFamily';
 export const ANIMAL_STORAGE_KEY = 'skm.animal';
 export const OPPONENT_STORAGE_KEY = 'skm.opponent';
 export const COLOR_STORAGE_KEY = 'skm.color';
+/** 'on' = Vánoční theme (default), 'off' = Standardní. Key kept from the earlier on/off switch. */
+export const CHRISTMAS_STORAGE_KEY = 'skm.christmas';
+/** The Christmas theme remembers its own player and opponent choice (the standard keys above stay the standard theme's). */
+export const CHRISTMAS_ANIMAL_STORAGE_KEY = 'skm.animal.xmas';
+export const CHRISTMAS_OPPONENT_STORAGE_KEY = 'skm.opponent.xmas';
+/** <html> class that switches the board to the fir-green Christmas palette (see board.css). */
+export const CHRISTMAS_BOARD_CLASS = 'skm-xmas-board';
 /** Pre-5A key; migrated to the family key once and removed. */
 const LEGACY_SET_STORAGE_KEY = 'skm.pieceSetId';
 const LINK_ATTR = 'data-piece-set';
 const ID_PATTERN = /^[a-z0-9-]+$/;
 const PAIR_ANIMALS: readonly PairAnimal[] = ['kuzlata', 'zabky'];
 const DEFAULT_ANIMAL = 'kuzlata';
+const DEFAULT_CHRISTMAS_ANIMAL = 'kapri';
+/** The Christmas theme starts with a random player character (a new one each game). */
+const DEFAULT_CHRISTMAS_PREFERENCE = 'random';
 const HTML_CLASS_PREFIX = 'skm-';
 
 export function otherPairAnimal(animal: PairAnimal): PairAnimal {
@@ -147,29 +205,89 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
   const families: PieceFamily[] = await loadFamilies(opts.baseUrl);
   for (const set of opts.userSets ?? []) families.push(userFamily(set));
   let familyId: string | null = null;
-  let animal = DEFAULT_ANIMAL;
-  let opponentPreference: OpponentPreference = 'random';
+  let animal = DEFAULT_ANIMAL; // the effective player character (derived from the preference on each apply)
+  // Player and opponent preferences are kept per theme, so switching back and forth restores each one.
+  const preferredAnimal: Record<Theme, string> = { standard: DEFAULT_ANIMAL, christmas: DEFAULT_CHRISTMAS_PREFERENCE };
+  const preferredOpponent: Record<Theme, OpponentPreference> = { standard: 'random', christmas: 'random' };
+  let redrawPlayer = true; // a 'random' player preference draws a new character on the next resolve
+  let deferCharacters = false; // the theme was changed mid-game: keep the running game's characters until startGame
   let colorPreference: ColorPreference = 'random';
   let humanColor: Color = 'w';
   let opponent: string | null = null; // the drawn/chosen opponent of the current game
   let forcedOpponent: string | null = null; // campaign: overrides the preference while set
   let appliedPairSet: PieceSet | null = null;
+  let christmas = readStoredRaw(opts.storage, CHRISTMAS_STORAGE_KEY) !== 'off'; // stored choice, default Christmas
 
   const family = (): PieceFamily | null => families.find((f) => f.id === familyId) ?? null;
   const library = (): AnimalLibrary | null => family()?.library ?? null;
-  const findAnimal = (id: string | null): Animal | null => library()?.animals.find((a) => a.id === id) ?? null;
+  // `library().animals` holds every character available today; the theme only decides which of
+  // them are offered (pickers, random draws), never what is rendered.
+  const hasSeasonal = (): boolean => families.some((f) => f.library?.animals.some((a) => a.season !== null));
+  const theme = (): Theme => (christmas && hasSeasonal() ? 'christmas' : 'standard');
+  // Pair and user families know no themes: they use the standard slot.
+  const slot = (): Theme => (library() !== null ? theme() : 'standard');
+  const inTheme = (a: Animal): boolean => (theme() === 'christmas' ? a.season !== null : a.season === null);
+  const choosable = (): readonly Animal[] => (library()?.animals ?? []).filter(inTheme);
+  const findAnimal = (id: string | null): Animal | null => choosable().find((a) => a.id === id) ?? null;
+  // Rendering never depends on the theme.
+  const findAny = (id: string | null): Animal | null => library()?.animals.find((a) => a.id === id) ?? null;
+  // The campaign's character: the standard-theme choice (the ladder has ordinary characters only).
+  const standardPlayer = (lib: AnimalLibrary): Animal => {
+    const ordinary = lib.animals.filter((a) => a.season === null);
+    return ordinary.find((a) => a.id === preferredAnimal.standard) ?? ordinary.find((a) => a.id === DEFAULT_ANIMAL) ?? ordinary[0] ?? lib.animals[0];
+  };
+  const resolvePlayer = (lib: AnimalLibrary): Animal => {
+    if (deferCharacters) {
+      const keep = findAny(animal); // a running game keeps its characters
+      if (keep) return keep;
+    }
+    if (forcedOpponent !== null) return standardPlayer(lib);
+    const t = theme();
+    if (preferredAnimal[t] === 'random') {
+      const keep = redrawPlayer ? null : findAnimal(animal); // one draw per game, stable across re-applies
+      redrawPlayer = false;
+      return keep ?? drawPlayer() ?? lib.animals[0];
+    }
+    const fallback = t === 'christmas' ? DEFAULT_CHRISTMAS_ANIMAL : DEFAULT_ANIMAL;
+    return findAnimal(preferredAnimal[t]) ?? findAnimal(fallback) ?? choosable()[0] ?? lib.animals[0];
+  };
+  // A random player character from the theme, avoiding an explicitly chosen opponent (no mirror match).
+  const drawPlayer = (): Animal | null => {
+    const pool = choosable();
+    const pref = preferredOpponent[slot()];
+    const avoid = pref !== 'random' ? pref : opponent; // the chosen opponent, else the one already drawn
+    const others = pool.filter((a) => a.id !== avoid);
+    const from = others.length > 0 ? others : pool;
+    return from.length > 0 ? from[Math.floor(Math.random() * from.length)] : null;
+  };
+  // Is this character fine as the current opponent? A running game and the campaign keep theirs
+  // whatever the theme offers.
+  const opponentFits = (id: string | null): boolean => (deferCharacters || forcedOpponent !== null ? findAny(id) : findAnimal(id)) !== null;
+  // The fir-green board belongs to the library (animal characters) family only; user and pair sets keep their own.
+  const xmasBoard = (): boolean => theme() === 'christmas' && library() !== null;
+  const htmlClasses = (classes: string[]): void => setHtmlClasses(xmasBoard() ? [...classes, CHRISTMAS_BOARD_CLASS] : classes);
 
   const pickOpponent = (): string | null => {
-    const lib = library();
-    if (!lib) return null;
-    if (forcedOpponent !== null && forcedOpponent !== animal && findAnimal(forcedOpponent)) return forcedOpponent;
-    if (opponentPreference !== 'random' && findAnimal(opponentPreference)) return opponentPreference;
-    const candidates = lib.animals.filter((a) => a.id !== animal);
-    const pool = candidates.length > 0 ? candidates : lib.animals;
+    if (!library()) return null;
+    if (forcedOpponent !== null && forcedOpponent !== animal && findAny(forcedOpponent)) return forcedOpponent; // campaign: ordinary characters, whatever the theme
+    const pref = preferredOpponent[slot()];
+    if (pref !== 'random' && findAnimal(pref)) return pref;
+    // The baby Jesus set is never drawn as a random opponent; children pick it on purpose only.
+    const pool0 = choosable();
+    const drawable = pool0.filter((a) => !NOT_RANDOM_OPPONENTS.has(a.id));
+    const others = drawable.filter((a) => a.id !== animal);
+    // Only the player's own character left: mirror it rather than draw outside the theme or a never-random one.
+    const pool = others.length > 0 ? others : drawable.length > 0 ? drawable : pool0;
     return pool[Math.floor(Math.random() * pool.length)].id;
   };
 
   const applyBoard = (board: { light: string; dark: string }): void => {
+    if (xmasBoard()) {
+      // Inline values would beat the stylesheet: let `html.skm-xmas-board .cg-wrap` colour the board.
+      opts.boardEl.style.removeProperty('--board-light');
+      opts.boardEl.style.removeProperty('--board-dark');
+      return;
+    }
     opts.boardEl.style.setProperty('--board-light', board.light);
     opts.boardEl.style.setProperty('--board-dark', board.dark);
   };
@@ -181,26 +299,27 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
       removePairLinks();
       appliedPairSet = null;
       userStyles.ensure(f.userSet);
-      setHtmlClasses([`${HTML_CLASS_PREFIX}user-${f.userSet.id}`]);
+      htmlClasses([`${HTML_CLASS_PREFIX}user-${f.userSet.id}`]);
       applyBoard(USER_BOARD);
       return;
     }
     if (f.library) {
       const librarySet = f.sets.find((s) => s.library !== null) ?? f.sets[0];
-      const player = findAnimal(animal) ?? f.library.animals[0];
+      const player = resolvePlayer(f.library);
       animal = player.id;
-      if (!findAnimal(opponent)) opponent = pickOpponent();
+      if (!opponentFits(opponent)) opponent = pickOpponent();
       const white = humanColor === 'w' ? player.id : (opponent ?? player.id);
       const black = humanColor === 'w' ? (opponent ?? player.id) : player.id;
       removePairLinks();
       appliedPairSet = null;
       ensureAnimalLink(opts.baseUrl, librarySet.library ?? 'animals', white);
       if (black !== white) ensureAnimalLink(opts.baseUrl, librarySet.library ?? 'animals', black);
-      setHtmlClasses([`${HTML_CLASS_PREFIX}white-${white}`, `${HTML_CLASS_PREFIX}black-${black}`]);
+      htmlClasses([`${HTML_CLASS_PREFIX}white-${white}`, `${HTML_CLASS_PREFIX}black-${black}`]);
       applyBoard(f.library.board);
       return;
     }
-    setHtmlClasses([]);
+    htmlClasses([]);
+    animal = preferredAnimal.standard;
     const set = resolvePair(f, animal, humanColor);
     if (set === appliedPairSet) return;
     appliedPairSet = set;
@@ -211,8 +330,8 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
   if (families.length > 0) {
     const stored = readFamily(opts.storage, families);
     familyId = stored.familyId ?? families[0].id;
-    animal = readAnimal(opts.storage, families) ?? stored.legacyAnimal ?? DEFAULT_ANIMAL;
-    opponentPreference = readOpponent(opts.storage, families);
+    readThemePreferences(opts.storage, families, stored.legacyAnimal, preferredAnimal, preferredOpponent);
+    animal = preferredAnimal.standard;
     colorPreference = readColor(opts.storage);
     apply();
   }
@@ -228,13 +347,37 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
       return library() !== null;
     },
     get animals() {
+      return choosable();
+    },
+    get allAnimals() {
       return library()?.animals ?? [];
+    },
+    get hasSeasonal() {
+      return hasSeasonal();
+    },
+    get theme() {
+      return theme();
+    },
+    setTheme(next: Theme, gameRunning = false): void {
+      if (!hasSeasonal()) return;
+      christmas = next === 'christmas';
+      writeStored(opts.storage, CHRISTMAS_STORAGE_KEY, christmas ? 'on' : 'off');
+      appliedPairSet = null; // force the board colours to be re-applied
+      deferCharacters = gameRunning;
+      apply();
     },
     get animal() {
       return animal;
     },
+    get animalPreference() {
+      return preferredAnimal[slot()];
+    },
+    get campaignPlayer() {
+      const lib = library();
+      return lib ? standardPlayer(lib).id : animal;
+    },
     get opponentPreference() {
-      return opponentPreference;
+      return preferredOpponent[slot()];
     },
     get colorPreference() {
       return colorPreference;
@@ -244,7 +387,7 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
     },
     animalOf(color: Color): Animal | null {
       if (!library()) return null;
-      return color === humanColor ? findAnimal(animal) : findAnimal(opponent);
+      return color === humanColor ? findAny(animal) : findAny(opponent);
     },
     setFamily(id: string): void {
       if (!families.some((f) => f.id === id)) {
@@ -257,25 +400,36 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
     },
     setAnimal(id: string): void {
       const lib = library();
-      const valid = lib ? lib.animals.some((a) => a.id === id) : isPairAnimal(id);
+      const t = slot();
+      const random = id === 'random' && lib !== null && t === 'christmas';
+      const valid = random || (lib ? findAnimal(id) !== null : isPairAnimal(id));
       if (!valid) {
         console.warn(`Unknown animal "${id}"`);
         return;
       }
+      preferredAnimal[t] = id;
+      if (random) {
+        redrawPlayer = true;
+        apply(); // draws the character now (view-only until the next game, like any choice)
+        writeStored(opts.storage, CHRISTMAS_ANIMAL_STORAGE_KEY, id);
+        return;
+      }
       animal = id;
-      if (opponent === id && opponentPreference === 'random') opponent = pickOpponent(); // never mirror by accident
+      if (opponent === id && preferredOpponent[t] === 'random') opponent = pickOpponent(); // never mirror by accident
       apply();
-      writeStored(opts.storage, ANIMAL_STORAGE_KEY, id);
+      writeStored(opts.storage, t === 'christmas' ? CHRISTMAS_ANIMAL_STORAGE_KEY : ANIMAL_STORAGE_KEY, id);
     },
     setOpponentPreference(pref: OpponentPreference): void {
       if (pref !== 'random' && !findAnimal(pref)) {
         console.warn(`Unknown opponent "${pref}"`);
         return;
       }
-      opponentPreference = pref;
+      const t = slot();
+      preferredOpponent[t] = pref;
       if (pref !== 'random') opponent = pref; // an explicit choice applies at once (view-only)
+      if (pref === animal && preferredAnimal[t] === 'random') redrawPlayer = true; // a random player never mirrors it
       apply();
-      writeStored(opts.storage, OPPONENT_STORAGE_KEY, pref);
+      writeStored(opts.storage, t === 'christmas' ? CHRISTMAS_OPPONENT_STORAGE_KEY : OPPONENT_STORAGE_KEY, pref);
     },
     setColorPreference(pref: ColorPreference): void {
       colorPreference = pref;
@@ -287,21 +441,43 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
     },
     startGame(color: Color): void {
       humanColor = color;
-      if (opponentPreference === 'random' || forcedOpponent !== null) opponent = pickOpponent();
+      deferCharacters = false;
+      redrawPlayer = true; // a random player gets a new character every game
+      const lib = library();
+      if (lib) animal = resolvePlayer(lib).id; // the theme may have changed since the last game
+      if (preferredOpponent[slot()] === 'random' || forcedOpponent !== null) opponent = pickOpponent();
       apply();
     },
-    forceOpponent(id: string | null): void {
-      if (id !== null && !findAnimal(id)) {
+    restoreGame(color: Color, opponentId: string | null, playerId: string | null): void {
+      humanColor = color;
+      deferCharacters = false;
+      const lib = library();
+      if (lib) {
+        // A random player keeps the character the saved game was played with.
+        if (playerId !== null && findAnimal(playerId)) {
+          animal = playerId;
+          redrawPlayer = false;
+        }
+        animal = resolvePlayer(lib).id;
+      }
+      opponent = opponentId !== null && opponentId !== animal && findAnimal(opponentId) ? opponentId : pickOpponent();
+      apply();
+    },
+    forceOpponent(id: string | null, gameRunning = false): void {
+      if (id !== null && !findAny(id)) {
         console.warn(`Unknown campaign opponent "${id}"`);
         return;
       }
       forcedOpponent = id;
-      opponent = pickOpponent();
+      deferCharacters = gameRunning;
+      const lib = library();
+      if (lib) animal = resolvePlayer(lib).id; // the campaign plays with the standard-theme character
+      if (!deferCharacters) opponent = pickOpponent(); // deferred: the running game keeps its opponent
       apply();
     },
     characterImage(id, variant, role): string | null {
       const f = family();
-      if (!f?.library || !findAnimal(id)) return null;
+      if (!f?.library || !findAny(id)) return null;
       const folder = f.sets.find((s) => s.library !== null)?.library ?? 'animals';
       return `${opts.baseUrl}piece-sets/${folder}/${id}/${variant}/${role}.png`;
     },
@@ -469,10 +645,12 @@ async function loadLibrary(baseUrl: string, folder: string): Promise<AnimalLibra
     return null;
   }
   const animals: Animal[] = [];
+  const today = new Date();
   for (const entry of r.animals) {
     const animal = validateAnimal(entry);
-    if (animal) animals.push(animal);
-    else console.warn('Ignoring invalid character entry', entry);
+    if (!animal) console.warn('Ignoring invalid character entry', entry);
+    // The dev site (dev.zvirecisachy.cz) shows seasonal characters all year, for previews.
+    else if (animal.season === null || __DEV_SITE__ || inSeason(animal.season, today)) animals.push(animal);
   }
   if (animals.length === 0) {
     console.error(`Character library "${folder}" has no valid characters; its style is unavailable`);
@@ -493,7 +671,14 @@ function validateAnimal(entry: unknown): Animal | null {
     if (!Array.isArray(e.levels) || e.levels.length !== 6 || !e.levels.every((l) => typeof l === 'string' && l.length > 0)) return null;
     levels = e.levels as string[];
   }
-  return { id: e.id, name: e.name as string, za: e.za as string, sound: e.sound as string, hurt: e.hurt as string, levels };
+  let season: Season | null = null;
+  if ('season' in e) {
+    const sn = e.season as Record<string, unknown> | null;
+    if (typeof sn !== 'object' || sn === null || typeof sn.from !== 'string' || typeof sn.to !== 'string') return null;
+    if (!SEASON_DAY.test(sn.from) || !SEASON_DAY.test(sn.to)) return null;
+    season = { from: sn.from, to: sn.to };
+  }
+  return { id: e.id, name: e.name as string, za: e.za as string, sound: e.sound as string, hurt: e.hurt as string, levels, season };
 }
 
 // ---- styling ----------------------------------------------------------------------------
@@ -568,26 +753,52 @@ function readFamily(storage: Storage | null, families: readonly PieceFamily[]): 
   return { familyId: null, legacyAnimal: null };
 }
 
-function allAnimalIds(families: readonly PieceFamily[]): Set<string> {
-  const ids = new Set<string>(PAIR_ANIMALS);
-  for (const f of families) for (const a of f.library?.animals ?? []) ids.add(a.id);
-  return ids;
-}
+/**
+ * Fills the per-theme preferences from storage. The standard slot (`skm.animal`, `skm.opponent`)
+ * stays the standard theme's; the Christmas theme has its own keys. A seasonal character found in a
+ * standard key comes from the earlier on/off switch (it was the Christmas choice): it moves to the
+ * Christmas slot unless that is already set, and the standard slot falls back to its default.
+ * Unknown ids (e.g. a seasonal one out of season) fall back to the defaults in memory only; storage is untouched.
+ */
+function readThemePreferences(
+  storage: Storage | null,
+  families: readonly PieceFamily[],
+  legacyAnimal: string | null,
+  animals: Record<Theme, string>,
+  opponents: Record<Theme, OpponentPreference>,
+): void {
+  const known = new Set<string>(PAIR_ANIMALS);
+  const seasonal = new Set<string>();
+  for (const f of families) {
+    for (const a of f.library?.animals ?? []) {
+      known.add(a.id);
+      if (a.season !== null) seasonal.add(a.id);
+    }
+  }
+  const read = (key: string): string | null => {
+    const v = readStoredRaw(storage, key);
+    if (v === null) return null;
+    if (v === 'random' || known.has(v)) return v;
+    console.warn(`Stored value "${v.slice(0, 40)}" in ${key} is unknown; using the default`);
+    return null;
+  };
+  const stdAnimal = read(ANIMAL_STORAGE_KEY) ?? legacyAnimal;
+  const xmasAnimal = read(CHRISTMAS_ANIMAL_STORAGE_KEY);
+  if (stdAnimal !== null && stdAnimal !== 'random' && !seasonal.has(stdAnimal)) animals.standard = stdAnimal;
+  else if (stdAnimal !== null && seasonal.has(stdAnimal) && xmasAnimal === null) {
+    animals.christmas = stdAnimal;
+    writeStored(storage, CHRISTMAS_ANIMAL_STORAGE_KEY, stdAnimal);
+  }
+  if (xmasAnimal !== null && (xmasAnimal === 'random' || seasonal.has(xmasAnimal))) animals.christmas = xmasAnimal;
 
-function readAnimal(storage: Storage | null, families: readonly PieceFamily[]): string | null {
-  const stored = readStoredRaw(storage, ANIMAL_STORAGE_KEY);
-  if (stored === null) return null;
-  if (allAnimalIds(families).has(stored)) return stored;
-  console.warn(`Stored animal "${stored.slice(0, 40)}" is unknown; using "${DEFAULT_ANIMAL}"`);
-  return null;
-}
-
-function readOpponent(storage: Storage | null, families: readonly PieceFamily[]): OpponentPreference {
-  const stored = readStoredRaw(storage, OPPONENT_STORAGE_KEY);
-  if (stored === null || stored === 'random') return 'random';
-  if (allAnimalIds(families).has(stored)) return stored;
-  console.warn(`Stored opponent "${stored.slice(0, 40)}" is unknown; using "random"`);
-  return 'random';
+  const stdOpp = read(OPPONENT_STORAGE_KEY);
+  const xmasOpp = read(CHRISTMAS_OPPONENT_STORAGE_KEY);
+  if (stdOpp !== null && !seasonal.has(stdOpp)) opponents.standard = stdOpp;
+  else if (stdOpp !== null && xmasOpp === null) {
+    opponents.christmas = stdOpp;
+    writeStored(storage, CHRISTMAS_OPPONENT_STORAGE_KEY, stdOpp);
+  }
+  if (xmasOpp !== null && (xmasOpp === 'random' || seasonal.has(xmasOpp))) opponents.christmas = xmasOpp;
 }
 
 function readColor(storage: Storage | null): ColorPreference {

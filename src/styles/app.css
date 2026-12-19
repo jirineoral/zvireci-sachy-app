@@ -1761,3 +1761,117 @@ html.dev-site body::before {
     grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
   }
 }
+
+/* iOS-style on/off switch (Christmas theme): a real checkbox with role=switch, drawn as a sliding pill. */
+.controls input.switch {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  position: relative;
+  width: 52px;
+  height: 30px;
+  margin: 0;
+  border-radius: 15px;
+  border: 0;
+  background: #7a7a7a;
+  box-shadow: inset 0 0 0 1px #999;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.2s;
+}
+
+.controls input.switch::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transition: transform 0.2s;
+}
+
+.controls input.switch:checked {
+  background: #3a8a48;
+  box-shadow: none;
+}
+
+.controls input.switch:checked::before {
+  transform: translateX(22px);
+}
+
+.controls input.switch:focus-visible {
+  outline: 3px solid #8fd19a;
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .controls input.switch {
+    border: 1px solid CanvasText;
+  }
+  .controls input.switch::before {
+    background: CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controls input.switch,
+  .controls input.switch::before {
+    transition: none;
+  }
+}
+
+/* `display:flex` above would otherwise beat the `hidden` attribute (the Christmas switch). */
+.controls label[hidden] {
+  display: none;
+}
+
+/* "Máš rozehranou partii" — offered at the start after a closed page (resume-dialog.ts). */
+.resume-dialog {
+  max-width: min(92vw, 360px);
+  padding: 16px 20px;
+  border: none;
+  border-radius: 8px;
+  background: #2b2b2b;
+  color: #eee;
+  text-align: center;
+}
+
+.resume-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.resume-title {
+  margin: 0 0 8px;
+  font-weight: 600;
+  font-size: 1.1rem;
+}
+
+.resume-text {
+  margin: 0 0 14px;
+}
+
+.resume-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.resume-buttons button {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 6px 12px;
+  font: inherit;
+  border: 1px solid #666;
+  border-radius: 6px;
+  background: transparent;
+  color: #eee;
+  cursor: pointer;
+}
+
+.resume-buttons .resume-yes {
+  border-color: #4caf50;
+  background: #2e6b32;
+  font-weight: 600;
+}

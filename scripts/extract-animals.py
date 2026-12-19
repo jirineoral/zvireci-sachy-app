@@ -73,17 +73,43 @@ SOURCES: dict[str, dict[str, tuple[str, str]]] = {
     "kuzlata": {"light": ("farm-busts.png", "top"), "dark": ("farm-busts-inverse.png", "top")},
     "zabky": {"light": ("farm-busts-inverse.png", "bottom"), "dark": ("farm-busts.png", "bottom")},
 }
-for _id in ["had", "jezevcici", "clovek", "kocky", "kravky", "mravenci", "mysky", "oslici", "slepice", "tucnaci", "zraloci", "mouchy", "vosy", "lamy", "pstrosi", "veverky", "zizaly"]:
+for _id in ["had", "jezevcici", "clovek", "kocky", "kravky", "mravenci", "mysky", "oslici", "slepice", "tucnaci", "zraloci", "mouchy", "vosy", "lamy", "pstrosi", "veverky", "zizaly", "kapri", "pernicci", "andele", "certi", "ovecky", "ozdoby", "darecky", "jedlicky", "jezulatka", "cukrovi"]:
     SOURCES[_id] = {"light": (f"{_id}.png", "bottom"), "dark": (f"{_id}.png", "top")}
 
 # Sheets without the Czech piece labels between the rows (the layout is the same: dark row
 # on top, light row below, P R N B Q K left to right — see docs/vlastni-sada.md). The
 # wasps were regenerated 2026-09-14 after the pilot found the old ones hard to read.
-UNLABELLED_SHEETS = {"veverky.png", "vosy.png"}
+UNLABELLED_SHEETS = {"veverky.png", "vosy.png", "kapri.png", "pernicci.png", "andele.png", "certi.png", "ovecky.png", "ozdoby.png", "darecky.png", "jedlicky.png", "jezulatka.png", "cukrovi.png"}
 
 # Verdict overrides: (character, side, role, pocket index) -> True = clear, False = keep.
 # Filled in from the DoD review of the printed verdicts / debug overlays.
-POCKET_OVERRIDES: dict[tuple[str, str, str, int], bool] = {}
+POCKET_OVERRIDES: dict[tuple[str, str, str, int], bool] = {
+    # Silver baubles: the near-white glass between the face and the gold band is part of the ball;
+    # the hanging loop on the pawn caps is background.
+    ("ozdoby", "light", "R", 0): False,
+    ("ozdoby", "light", "N", 0): False,
+    ("ozdoby", "light", "B", 0): False,
+    ("ozdoby", "light", "P", 1): True,
+    ("ozdoby", "dark", "P", 0): True,
+    # Light gift boxes: the cream box top beside the headgear brim is enclosed like a pocket; keep it.
+    ("darecky", "light", "R", 0): False,
+    ("darecky", "light", "R", 1): False,
+    ("darecky", "light", "N", 0): False,
+    ("darecky", "light", "N", 1): False,
+    ("darecky", "light", "B", 1): False,
+    ("darecky", "light", "B", 2): False,
+    ("darecky", "light", "Q", 0): False,
+    ("darecky", "light", "Q", 1): False,
+    ("darecky", "light", "K", 0): False,
+    ("darecky", "light", "K", 1): False,
+    ("darecky", "dark", "N", 0): False,  # white highlight on the helmet, not a hole
+}
+
+# Characters whose art has flat white details (sugar icing on the gingerbread kids): only
+# pockets at least this large (the gap between the king's arm and sceptre) are background.
+# Glass highlights on the baubles and snow on the light firs are white too.
+# Keys are "<character>" or "<character>/<side>" (the side-specific key wins).
+POCKET_MIN_CLEAR_AREA: dict[str, int] = {"pernicci": 1000, "ozdoby": 1000, "jedlicky/light": 1000}
 
 
 # ---- fast connected components (BFS over pixel coordinates) -----------------------------
@@ -233,6 +259,10 @@ def cut_piece(character: str, side: str, role: str, sh: Sheet, comp: np.ndarray,
         else:
             clear = bool((mean >= FLAT_MEAN).all() and std <= FLAT_STD)
             why = f"mean {tuple(int(m) for m in mean)} std {std:.1f}"
+            min_clear = POCKET_MIN_CLEAR_AREA.get(f"{character}/{side}", POCKET_MIN_CLEAR_AREA.get(character, 0))
+            if clear and int(cand.sum()) < min_clear:
+                clear = False
+                why += " -> small pocket kept (icing)"
         key = (character, side, role, idx)
         if key in POCKET_OVERRIDES:
             clear = POCKET_OVERRIDES[key]

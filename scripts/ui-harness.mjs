@@ -15,10 +15,10 @@ import { chromium } from 'playwright-core';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Starts `vite preview` on a free port; returns its base URL and a close function. */
-export async function startPreview() {
-  if (!existsSync(join(ROOT, 'dist', 'index.html'))) throw new Error('dist/ is missing — run `npm run build` first');
-  const server = await preview({ root: ROOT, logLevel: 'error', preview: { port: 0, host: '127.0.0.1', strictPort: false, open: false } });
+/** Starts `vite preview` of `dist/` (or another build folder) on a free port; returns its base URL and a close function. */
+export async function startPreview(outDir = 'dist') {
+  if (!existsSync(join(ROOT, outDir, 'index.html'))) throw new Error(`${outDir}/ is missing — run the build first`);
+  const server = await preview({ root: ROOT, logLevel: 'error', build: { outDir }, preview: { port: 0, host: '127.0.0.1', strictPort: false, open: false } });
   const address = server.httpServer.address();
   const port = typeof address === 'object' && address ? address.port : 4173;
   return {
@@ -45,8 +45,16 @@ export const VIEWPORTS = {
  * to localStorage before the app runs; the intro splash is skipped for this session only
  * (sessionStorage — it does not make the user look like a returning one).
  */
-export async function newPage(browser, viewport, { local = null, intro = false } = {}) {
+/**
+ * The page clock is fixed (Date only, timers keep running) so tests do not depend on today's date: by
+ * default outside the Christmas season, so the seasonal characters never leak into ordinary tests.
+ * `date` overrides it (UI_DATE=2026-12-15 reruns the whole suite inside the season).
+ */
+export const OUT_OF_SEASON = '2026-10-15T12:00:00';
+
+export async function newPage(browser, viewport, { local = null, intro = false, date = process.env.UI_DATE ?? OUT_OF_SEASON } = {}) {
   const context = await browser.newContext({ ...VIEWPORTS[viewport], locale: 'cs-CZ', serviceWorkers: 'block' });
+  await context.clock.setFixedTime(new Date(date.length === 10 ? `${date}T12:00:00` : date));
   await context.addInitScript(
     ([seed, skipIntro]) => {
       try {

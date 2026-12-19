@@ -3,6 +3,10 @@
  * via playwright-core. Run with `npm run test:ui` (builds first). Each test gets a fresh
  * browser context, i.e. empty storage = a genuinely new user unless a fixture is seeded.
  *
+ * `node scripts/test-ui.mjs --devsite` runs the seasonal (theme switch) tests against a dev-site build
+ * (`vite build --mode devsite --outDir dist-devsite`), where the Christmas characters are available all
+ * year; `npm run test:ui` does both. The plain run skips them: out of season there is no theme switch.
+ *
  * Nothing here talks to the friend relay: the Kamarád test only opens and cancels the card.
  */
 import { startPreview, launchBrowser, newPage } from './ui-harness.mjs';
@@ -134,6 +138,7 @@ const FIXTURE = {
   'skm.animal': 'kocky',
   'skm.opponent': 'had',
   'skm.pieceFamily': 'hlavy',
+  'skm.christmas': 'off', // stored Standardní: the saved characters stay in force inside the season too
   'skm.puzzles': JSON.stringify({ band: 'stredni', theme: null, solved: {} }),
   'skm.lessons': JSON.stringify({ done: [] }),
 };
@@ -383,10 +388,315 @@ test('lesson video: the level test (Zkouška) never gets a ▶ Video button', as
   await context.close();
 });
 
+// --- resume a game after the page was closed (skm.savedGame) -----------------------------
+
+const movesText = (page) => page.locator('.move-list').innerText();
+const statusText = (page) => page.locator('.status').innerText();
+
+/** Plays e4, waits for the engine's answer, sets level 4; returns what a resumed game must match. */
+async function playOpening(page) {
+  await page.selectOption('select.difficulty', '4');
+  await move(page, 'e2', 'e4');
+  await page.waitForFunction(() => document.querySelectorAll('.move-list li > span.san').length >= 2, null, { timeout: 20000 });
+  await page.waitForFunction(() => /Na tahu: bílý/.test(document.querySelector('.status')?.textContent ?? ''), null, { timeout: 5000 });
+  return { moves: await movesText(page), status: await statusText(page), count: await plies(page) };
+}
+
+for (const viewport of ['desktop', 'mobile']) {
+  test(`resume (${viewport}): a game in progress survives closing the tab; Pokračovat restores position, side to move and level`, async ({ browser, url }) => {
+    const { page, context, errors } = await newPage(browser, viewport);
+    await load(page, url);
+    assert((await storageOf(page, 'skm.savedGame')) === null, 'a saved game exists before any move');
+    const before = await playOpening(page);
+    const saved = JSON.parse(await storageOf(page, 'skm.savedGame'));
+    assert(saved.sans.length === before.count && saved.level === 4 && saved.humanColor === 'w', `saved state wrong: ${JSON.stringify(saved)}`);
+    await page.close(); // the child closes the tab
+    const page2 = await context.newPage();
+    page2.on('pageerror', (e) => errors.push(String(e)));
+    await load(page2, url);
+    await page2.waitForSelector('.resume-dialog[open]', { timeout: 10000 });
+    assert(/Hraješ za bílé/.test(await page2.locator('.resume-dialog').innerText()), 'resume dialog text');
+    assert((await storageOf(page2, 'skm.savedGame')) !== null, 'the saved game was wiped by the fresh board');
+    await page2.click('.resume-yes');
+    await page2.waitForSelector('.resume-dialog[open]', { state: 'hidden' });
+    await page2.waitForFunction((n) => document.querySelectorAll('.move-list li > span.san').length === n, before.count);
+    assert((await movesText(page2)) === before.moves, 'moves differ after resume');
+    assert((await statusText(page2)) === before.status, `status differs: ${await statusText(page2)}`);
+    assert((await page2.inputValue('select.difficulty')) === '4', 'difficulty differs after resume');
+    assert(!(await visible(page2, '.board-start')), '▶ Hrát shown on a resumed game');
+    // And the game is playable on: a move, the engine answers, still saved.
+    await move(page2, 'g1', 'f3');
+    await page2.waitForFunction((n) => document.querySelectorAll('.move-list li > span.san').length >= n + 2, before.count, { timeout: 20000 });
+    assert(JSON.parse(await storageOf(page2, 'skm.savedGame')).sans.length >= before.count + 2, 'game not saved after the move that followed the resume');
+    assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+    await context.close();
+  });
+}
+
+test('resume: in the Christmas season the randomly drawn characters come back', async ({ browser, url }) => {
+  const characters = (p) => p.evaluate(() => [...document.documentElement.classList].filter((c) => /-(white|black)-/.test(c)).sort().join(' '));
+  for (let run = 0; run < 3; run++) {
+    const { page, context, errors } = await newPage(browser, 'mobile', { date: '2026-12-19' });
+    await load(page, url);
+    await playOpening(page);
+    const before = await characters(page);
+    assert(before.length > 0, 'no character classes on <html>');
+    await page.close();
+    const page2 = await context.newPage();
+    page2.on('pageerror', (e) => errors.push(String(e)));
+    await load(page2, url);
+    await page2.waitForSelector('.resume-dialog[open]', { timeout: 10000 });
+    await page2.click('.resume-yes');
+    await page2.waitForSelector('.resume-dialog[open]', { state: 'hidden' });
+    await page2.waitForFunction(() => document.querySelectorAll('.move-list li > span.san').length > 0);
+    assert((await characters(page2)) === before, `characters differ after resume: ${before} -> ${await characters(page2)}`);
+    assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+    await context.close();
+  }
+});
+
+test('resume: "Nová hra" forgets the saved game; the next visit offers nothing', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop');
+  await load(page, url);
+  await playOpening(page);
+  await page.close();
+  const page2 = await context.newPage();
+  page2.on('pageerror', (e) => errors.push(String(e)));
+  await load(page2, url);
+  await page2.waitForSelector('.resume-dialog[open]', { timeout: 10000 });
+  await page2.click('.resume-no');
+  await page2.waitForSelector('.resume-dialog[open]', { state: 'hidden' });
+  assert((await storageOf(page2, 'skm.savedGame')) === null, 'saved game kept after Nová hra');
+  assert((await plies(page2)) === 0, 'the board is not fresh after Nová hra');
+  assert(await visible(page2, '.board-start'), '▶ Hrát missing after Nová hra');
+  await page2.close();
+  const page3 = await context.newPage();
+  await load(page3, url);
+  await page3.waitForTimeout(500);
+  assert(!(await visible(page3, '.resume-dialog')), 'dialog offered again after Nová hra');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('resume: a resigned game is not offered; the key is gone', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop');
+  await load(page, url);
+  await playOpening(page);
+  assert((await storageOf(page, 'skm.savedGame')) !== null, 'not saved mid-game');
+  await page.click('.resign');
+  await page.click('.resign');
+  await page.waitForFunction(() => localStorage.getItem('skm.savedGame') === null, null, { timeout: 5000 });
+  await page.close();
+  const page2 = await context.newPage();
+  await load(page2, url);
+  await page2.waitForTimeout(500);
+  assert(!(await visible(page2, '.resume-dialog')), 'resigned game offered');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('resume: playing black — the engine opened, the saved game resumes as black', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop', { local: { 'skm.color': 'b' } });
+  await load(page, url);
+  await page.click('.board-start');
+  await page.waitForFunction(() => document.querySelectorAll('.move-list li > span.san').length >= 1, null, { timeout: 20000 });
+  await page.waitForFunction(() => /Na tahu: černý/.test(document.querySelector('.status')?.textContent ?? ''), null, { timeout: 5000 });
+  const saved = JSON.parse(await storageOf(page, 'skm.savedGame'));
+  assert(saved.humanColor === 'b' && saved.sans.length === 1, `saved state wrong: ${JSON.stringify(saved)}`);
+  const moves = await movesText(page);
+  await page.close();
+  const page2 = await context.newPage();
+  await load(page2, url);
+  await page2.waitForSelector('.resume-dialog[open]', { timeout: 10000 });
+  assert(/Hraješ za černé/.test(await page2.locator('.resume-dialog').innerText()), 'dialog colour');
+  await page2.click('.resume-yes');
+  await page2.waitForSelector('.resume-dialog[open]', { state: 'hidden' });
+  assert((await movesText(page2)) === moves, 'moves differ');
+  assert(/Na tahu: černý/.test(await statusText(page2)), `status: ${await statusText(page2)}`);
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('resume: corrupt or illegal saved data is ignored without errors', async ({ browser, url }) => {
+  for (const junk of ['{not json', JSON.stringify({ v: 1, savedAt: Date.now(), sans: ['e4', 'e4'], humanColor: 'w', twoPlayer: false, level: 3, undosLeft: null, plies: [], opponent: null })]) {
+    const { page, context, errors } = await newPage(browser, 'desktop', { local: { 'skm.savedGame': junk } });
+    await load(page, url);
+    await page.waitForTimeout(500);
+    assert(!(await visible(page, '.resume-dialog')), 'dialog offered for junk');
+    assert(await visible(page, '.board-start'), '▶ Hrát missing with junk saved');
+    assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+    await context.close();
+  }
+});
+
 // ---------------------------------------------------------------------------------------
 
-const only = process.argv[2];
-const server = await startPreview();
+const themeTests = [];
+const themeTest = (name, fn) => themeTests.push({ name, fn });
+
+const optionValues = (page, selector) => page.$$eval(`${selector} option`, (os) => os.map((o) => o.value));
+const SEASONAL_IDS = ['kapri', 'pernicci', 'jezulatka', 'andele', 'certi', 'ovecky', 'ozdoby', 'darecky', 'jedlicky', 'cukrovi'];
+const isSeasonal = (id) => SEASONAL_IDS.includes(id);
+const htmlHas = (page, cls) => page.evaluate((c) => document.documentElement.classList.contains(c), cls);
+
+themeTest('theme switch: Vánoční shows only seasonal characters, Standardní only ordinary ones; each theme keeps its own choice', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop');
+  await load(page, url);
+  await page.evaluate(() => (document.querySelector('details.settings').open = true));
+  assert(await visible(page, '.christmas-setting'), 'theme switch hidden on the dev site');
+  assert((await page.textContent('.christmas-setting')).trim().includes('Vánoce'), 'label is not "Vánoce"');
+  assert((await page.getAttribute('input.christmas', 'role')) === 'switch' && (await page.getAttribute('input.christmas', 'type')) === 'checkbox', 'theme control is not a checkbox switch');
+  // Default: Vánoční, a random player, a fir-green board, only seasonal characters.
+  assert((await page.isChecked('input.christmas')), 'default theme is not Vánoční');
+  assert((await page.inputValue('select.animal')) === 'random', 'default Christmas player is not random');
+  assert(await htmlHas(page, 'skm-xmas-board'), 'no fir-green board in the Christmas theme');
+  const xmasAnimals = (await optionValues(page, 'select.animal')).filter((v) => v !== 'random');
+  const xmasOpponents = (await optionValues(page, 'select.opponent')).filter((v) => v !== 'random');
+  assert(xmasAnimals.length > 0 && xmasAnimals.every(isSeasonal), `Christmas player picker has ordinary characters: ${xmasAnimals}`);
+  assert(xmasOpponents.length > 0 && xmasOpponents.every(isSeasonal), `Christmas opponent picker has ordinary characters: ${xmasOpponents}`);
+  await page.selectOption('select.animal', 'andele');
+  // Standardní: ordinary characters only, normal board, own remembered choice.
+  await page.uncheck('input.christmas');
+  assert((await storageOf(page, 'skm.christmas')) === 'off', 'skm.christmas not "off" for Standardní');
+  assert(!(await htmlHas(page, 'skm-xmas-board')), 'fir-green board stays in the standard theme');
+  const stdAnimals = await optionValues(page, 'select.animal');
+  assert(stdAnimals.length > 0 && !stdAnimals.some(isSeasonal), `standard player picker has seasonal characters: ${stdAnimals}`);
+  assert(!stdAnimals.includes('random'), 'standard player picker offers random (the campaign needs a fixed character)');
+  assert((await optionValues(page, 'select.opponent')).every((v) => !isSeasonal(v)), 'standard opponent picker has seasonal characters');
+  await page.selectOption('select.animal', 'kocky');
+  await page.selectOption('select.opponent', 'had');
+  // Back to Vánoční: the Christmas choice is restored, the standard keys are untouched.
+  await page.check('input.christmas');
+  assert((await storageOf(page, 'skm.christmas')) === 'on', 'skm.christmas not "on" for Vánoční');
+  assert((await page.inputValue('select.animal')) === 'andele', 'Christmas player choice not restored');
+  assert((await page.inputValue('select.opponent')) === 'random', 'Christmas opponent preference not random');
+  assert((await storageOf(page, 'skm.animal')) === 'kocky' && (await storageOf(page, 'skm.animal.xmas')) === 'andele', 'per-theme storage keys wrong');
+  await page.uncheck('input.christmas');
+  assert((await page.inputValue('select.animal')) === 'kocky' && (await page.inputValue('select.opponent')) === 'had', 'standard choices not restored');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+themeTest('Christmas theme: a random player character is drawn from the seasonal ones, stays put within a game, never mirrors a chosen opponent', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop', { local: { 'skm.color': 'w' } });
+  const whiteOf = () => page.evaluate(() => [...document.documentElement.classList].find((c) => c.startsWith('skm-white-'))?.slice('skm-white-'.length));
+  const seen = new Set();
+  for (let i = 0; i < 8; i++) {
+    await load(page, url); // waits until the first game has started (its startGame draws the player)
+    await page.waitForFunction(() => (document.querySelector('.matchup')?.textContent ?? '').includes('Ty: '));
+    const me = await whiteOf();
+    assert(isSeasonal(me), `random Christmas player is not seasonal: ${me}`);
+    assert((await page.inputValue('select.animal')) === 'random', 'player select does not show náhodně');
+    assert((await page.textContent('.matchup')).includes('Ty: '), 'matchup line missing');
+    seen.add(me);
+  }
+  assert(seen.size >= 2, `random player never changed over 8 loads: ${[...seen]}`);
+  // Re-renders (an opponent change) keep the drawn player; a chosen opponent is never mirrored.
+  await page.evaluate(() => (document.querySelector('details.settings').open = true));
+  const me = await whiteOf();
+  const other = SEASONAL_IDS.find((id) => id !== me);
+  await page.selectOption('select.opponent', other);
+  assert((await whiteOf()) === me, 'opponent change re-drew the random player');
+  await page.selectOption('select.opponent', me);
+  assert((await whiteOf()) !== me, 'random player mirrors the chosen opponent');
+  assert((await storageOf(page, 'skm.animal.xmas')) === null || (await storageOf(page, 'skm.animal.xmas')) === 'random', 'random preference stored wrong');
+  await page.selectOption('select.opponent', 'random');
+  await page.selectOption('select.animal', 'certi');
+  for (let i = 0; i < 6; i++) {
+    await page.selectOption('select.animal', 'random');
+    const opp = await page.evaluate(() => [...document.documentElement.classList].find((c) => c.startsWith('skm-black-'))?.slice('skm-black-'.length));
+    assert((await whiteOf()) !== opp, `choosing náhodně drew the current opponent: ${opp}`);
+    await page.selectOption('select.animal', 'certi');
+  }
+  await page.selectOption('select.animal', 'random');
+  assert((await storageOf(page, 'skm.animal.xmas')) === 'random', 'choosing náhodně is not stored');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+themeTest('theme switch: a stored on/off from the earlier switch carries over (off = Standardní)', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop', { local: { 'skm.christmas': 'off', 'skm.animal': 'kocky' } });
+  await load(page, url);
+  assert(!(await page.isChecked('input.christmas')), 'stored "off" is not Standardní');
+  assert((await page.inputValue('select.animal')) === 'kocky', 'standard player not kept');
+  assert(!(await htmlHas(page, 'skm-xmas-board')), 'fir-green board despite Standardní');
+  // An old seasonal character in skm.animal was the Christmas choice: it moves to the Christmas theme.
+  const old = await newPage(browser, 'desktop', { local: { 'skm.animal': 'certi' } });
+  await load(old.page, url);
+  assert((await old.page.inputValue('select.animal')) === 'certi', 'legacy seasonal choice not kept in Vánoční');
+  await old.page.uncheck('input.christmas');
+  assert((await old.page.inputValue('select.animal')) === 'kuzlata', 'standard player does not fall back to the default');
+  assert(errors.length === 0 && old.errors.length === 0, `page errors: ${errors.concat(old.errors).join(' | ')}`);
+  await old.context.close();
+  await context.close();
+});
+
+themeTest('theme switch: a theme change mid-game keeps the running characters and the player select stays filled; the theme row is first', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop', { local: { 'skm.color': 'w' } });
+  await load(page, url);
+  await page.evaluate(() => (document.querySelector('details.settings').open = true));
+  assert((await page.evaluate(() => document.querySelector('.settings .controls label').className)).includes('christmas-setting'), 'the Vánoce switch is not the first setting');
+  assert(await page.isChecked('input.christmas'), 'the Vánoce switch did not start on');
+  await page.click('.christmas-setting', { position: { x: 8, y: 8 } });
+  assert(!(await page.isChecked('input.christmas')), 'label tap did not toggle the switch');
+  await page.check('input.christmas');
+  await page.click('.board-start');
+  await page.waitForSelector('.board-start', { state: 'hidden' });
+  await move(page, 'e2', 'e4');
+  await page.waitForFunction(() => document.querySelectorAll('.move-list li > span.san').length >= 1);
+  await page.evaluate(() => (document.querySelector('details.settings').open = true)); // starting a game folds the settings
+  const before = await page.evaluate(() => [...document.documentElement.classList].filter((c) => /^skm-(white|black)-/.test(c)).join());
+  await page.uncheck('input.christmas');
+  const after = await page.evaluate(() => [...document.documentElement.classList].filter((c) => /^skm-(white|black)-/.test(c)).join());
+  assert(before === after, `running characters changed: ${before} -> ${after}`);
+  assert((await page.inputValue('select.animal')) !== '', 'player select went blank mid-game');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+themeTest('theme switch: the campaign works in Vánoční (standard character plays, ordinary opponent)', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop', { local: { 'skm.animal': 'kocky' } });
+  await load(page, url);
+  assert((await page.isChecked('input.christmas')), 'not in the Christmas theme');
+  await page.click('.buttons .campaign');
+  await page.waitForSelector('dialog.campaign-dialog[open] .campaign-play');
+  await page.click('dialog.campaign-dialog[open] .campaign-play');
+  await page.waitForSelector('.campaign-bar:not([hidden])');
+  await page.waitForSelector('.board-start', { state: 'hidden' });
+  const classes = await page.evaluate(() => [...document.documentElement.classList].filter((c) => /^skm-(white|black)-/.test(c)));
+  assert(classes.length === 2 && classes.every((c) => !isSeasonal(c.replace(/^skm-(white|black)-/, ''))), `campaign characters are not ordinary: ${classes}`);
+  assert(classes.some((c) => c.endsWith('-kocky')), `campaign does not play with the standard-theme character: ${classes}`);
+  const opponent = await page.inputValue('select.opponent');
+  assert(opponent !== 'random' && !isSeasonal(opponent), `campaign opponent is "${opponent}"`);
+  assert(await page.locator('select.animal').isDisabled(), 'player picker not locked during the campaign');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('season: the theme switch and the Christmas characters appear inside the season only', async ({ browser, url }) => {
+  const out = await newPage(browser, 'desktop', { date: '2026-10-15' });
+  await load(out.page, url);
+  assert(!(await visible(out.page, '.christmas-setting')), 'theme switch shown outside the season');
+  assert(!(await htmlHas(out.page, 'skm-xmas-board')), 'Christmas board outside the season');
+  const inn = await newPage(browser, 'desktop', { date: '2026-12-15' });
+  await load(inn.page, url);
+  await inn.page.evaluate(() => (document.querySelector('details.settings').open = true));
+  assert(await visible(inn.page, '.christmas-setting'), 'theme switch hidden inside the season');
+  assert((await inn.page.isChecked('input.christmas')), 'default theme inside the season is not Vánoční');
+  assert(out.errors.length === 0 && inn.errors.length === 0, `page errors: ${out.errors.concat(inn.errors).join(' | ')}`);
+  await out.context.close();
+  await inn.context.close();
+});
+
+const devsite = process.argv.includes('--devsite');
+const only = process.argv.slice(2).find((a) => !a.startsWith('--'));
+if (devsite) tests.splice(0, tests.length, ...themeTests);
+const selected = tests.filter((t) => !only || t.name.includes(only));
+if (selected.length === 0) {
+  console.error(`UI smoke: no test matches "${only}"`);
+  process.exit(1);
+}
+const server = await startPreview(devsite ? 'dist-devsite' : 'dist');
 const browser = await launchBrowser();
 let failed = 0;
 try {

@@ -175,13 +175,14 @@ const ENGINE_WASM_BYTES = 7_295_411;
 const FEEDBACK_STORAGE_KEY = 'skm.moveFeedback';
 const UNDO_LIMIT_STORAGE_KEY = 'skm.undoLimit';
 const DIFFICULTY_STORAGE_KEY = 'skm.difficulty';
+// Seasons (IDEA-79): `?datum=RRRR-MM-DD` / `?sezona=<id>` test the seasonal content out of its
+// window (this tab only, sessionStorage); a visible strip says the date is not real (below).
+// Read before any setting: `safeLocalStorage()` keeps every write of a test session in the tab.
+const seasonOverride = readSeasonOverride(location.search, safeSessionStorage());
+const seasonTest = overrideLabel(seasonOverride);
 // U1 §8.1: beginner defaults for genuinely new users only — decided before any setting is
 // read (localStorage at once; a browser with no `skm.*` key also asks IndexedDB for saved games).
 const uiVersion = initUiVersion(safeLocalStorage());
-// Seasons (IDEA-79): `?datum=RRRR-MM-DD` / `?sezona=<id>` test the seasonal content out of its
-// window (this tab only, sessionStorage); a visible strip says the date is not real (below).
-const seasonOverride = readSeasonOverride(location.search, safeSessionStorage());
-const seasonTest = overrideLabel(seasonOverride);
 /** Where the game in progress is kept. A game played on a test date stays in its tab: it never replaces, and is never mixed with, the real one. */
 const savedGameStorage = (): Storage | null => (seasonTest !== null ? tabOnlyStorage(null, safeSessionStorage()) : safeLocalStorage());
 // A game left in the middle by the last visit (offered once the board is up, see offerResume).
@@ -419,12 +420,13 @@ if (seasonTest !== null) {
   document.body.prepend(strip);
 }
 /** The season to offer; `fromOverride`: the test override picked it (placeholder art may show). */
+let seasonTable: SeasonDef[] = [];
 async function loadSeason(): Promise<{ season: SeasonDef | null; fromOverride: boolean }> {
   try {
     const response = await fetch(`${import.meta.env.BASE_URL}piece-sets/seasons.json`, { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const seasons = parseSeasons(await response.json());
-    const season = pickSeason(seasons, new Date(), seasonOverride, __DEV_SITE__);
+    seasonTable = parseSeasons(await response.json());
+    const season = pickSeason(seasonTable, new Date(), seasonOverride, __DEV_SITE__);
     const forced = season !== null && seasonOverride.season === season.id;
     const dated = season !== null && seasonOverride.date !== null && seasonOverride.season === null;
     return { season, fromOverride: forced || dated };
@@ -434,7 +436,23 @@ async function loadSeason(): Promise<{ season: SeasonDef | null; fromOverride: b
   }
 }
 
-/** Reads this tab's test values first, then the real ones; writes only to this tab (sessionStorage). */
+/**
+ * A page kept open for days (the home-screen app) would stay in yesterday's season: when it comes back
+ * to the front on a day with another season, it reloads - only while nothing is being played or open.
+ */
+function reloadWhenSeasonTurns(bootSeasonId: string | null): void {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || seasonTable.length === 0) return;
+    const now = pickSeason(seasonTable, new Date(), seasonOverride, __DEV_SITE__)?.id ?? null;
+    if (now === bootSeasonId) return;
+    if (game.preGame && !game.isRemote && !friendPanel.active && document.querySelector('dialog[open]') === null) location.reload();
+  });
+}
+
+/**
+ * Reads this tab's test values first, then the real ones; writes only to this tab (sessionStorage).
+ * `length` / `key` list the real keys (ui-version.ts asks them whether the player is a returning one).
+ */
 function tabOnlyStorage(local: Storage | null, session: Storage | null): Storage | null {
   if (session === null) return null; // nowhere to keep test values: keep nothing
   const prefix = 'skm.test:';
@@ -442,6 +460,10 @@ function tabOnlyStorage(local: Storage | null, session: Storage | null): Storage
     getItem: (key: string) => session.getItem(prefix + key) ?? local?.getItem(key) ?? null,
     setItem: (key: string, value: string) => session.setItem(prefix + key, value),
     removeItem: (key: string) => session.removeItem(prefix + key),
+    key: (index: number) => local?.key(index) ?? null,
+    get length() {
+      return local?.length ?? 0;
+    },
   } as Storage;
 }
 
@@ -685,6 +707,7 @@ requireElement<HTMLButtonElement>(app, '.broadcasts').addEventListener('click', 
 let gameStore: GameStore | null = null;
 const pendingRecords: GameRecord[] = [];
 function saveGame(record: GameRecord): Promise<void> {
+  if (seasonTest !== null) return Promise.resolve(); // a test date leaves the family's saved games alone
   if (!gameStore) {
     pendingRecords.push(record);
     return Promise.resolve();
@@ -778,9 +801,8 @@ void openUserSetStore()
     });
     await uiVersion.done; // the colour default of a new user is written before it is read
     const { season, fromOverride } = await loadSeason();
-    // Under a test override the character choices stay in this tab: the family's stored game is untouched.
-    const storage = seasonTest !== null ? tabOnlyStorage(safeLocalStorage(), safeSessionStorage()) : safeLocalStorage();
-    const manager = await initPieceSets({ baseUrl: import.meta.env.BASE_URL, boardEl, storage, userSets, season, allowPlaceholders: fromOverride });
+    reloadWhenSeasonTurns(season?.id ?? null);
+    const manager = await initPieceSets({ baseUrl: import.meta.env.BASE_URL, boardEl, storage: safeLocalStorage(), userSets, season, allowPlaceholders: fromOverride });
     pieceSets = manager;
     const rerender = wirePieceSetSelects(manager);
     wireCampaign(manager, rerender);
@@ -1125,7 +1147,7 @@ function wireCampaign(manager: PieceSetManager, rerenderSelects: () => void): vo
 // hanging piece and to think before moving; adults switch them on explicitly.
 function readFeedbackSetting(): boolean {
   try {
-    return window.localStorage.getItem(FEEDBACK_STORAGE_KEY) === 'on'; // default off
+    return safeLocalStorage()?.getItem(FEEDBACK_STORAGE_KEY) === 'on'; // default off
   } catch {
     return false;
   }
@@ -1134,7 +1156,7 @@ function readFeedbackSetting(): boolean {
 /** Take-backs per game: 0, 3 (default) or null = unlimited. */
 function readUndoLimitSetting(): number | null {
   try {
-    const v = window.localStorage.getItem(UNDO_LIMIT_STORAGE_KEY);
+    const v = safeLocalStorage()?.getItem(UNDO_LIMIT_STORAGE_KEY) ?? null;
     if (v === 'unlimited') return null;
     if (v === '0' || v === '3') return Number(v);
     return 3;
@@ -1145,7 +1167,7 @@ function readUndoLimitSetting(): number | null {
 
 function writeUndoLimitSetting(limit: number | null): void {
   try {
-    window.localStorage.setItem(UNDO_LIMIT_STORAGE_KEY, limit === null ? 'unlimited' : String(limit));
+    safeLocalStorage()?.setItem(UNDO_LIMIT_STORAGE_KEY, limit === null ? 'unlimited' : String(limit));
   } catch (err) {
     console.warn('Could not persist the undo-limit setting', err);
   }
@@ -1154,7 +1176,7 @@ function writeUndoLimitSetting(limit: number | null): void {
 /** The selected level (1–7); anything else stored reads as the default. */
 function readDifficultySetting(): DifficultyLevel {
   try {
-    const v = Number(window.localStorage.getItem(DIFFICULTY_STORAGE_KEY));
+    const v = Number(safeLocalStorage()?.getItem(DIFFICULTY_STORAGE_KEY) ?? null);
     return isDifficultyLevel(v) ? v : DEFAULT_DIFFICULTY;
   } catch {
     return DEFAULT_DIFFICULTY;
@@ -1163,7 +1185,7 @@ function readDifficultySetting(): DifficultyLevel {
 
 function writeDifficultySetting(level: DifficultyLevel): void {
   try {
-    window.localStorage.setItem(DIFFICULTY_STORAGE_KEY, String(level));
+    safeLocalStorage()?.setItem(DIFFICULTY_STORAGE_KEY, String(level));
   } catch (err) {
     console.warn('Could not persist the difficulty setting', err);
   }
@@ -1253,7 +1275,7 @@ window.addEventListener('beforeunload', (e) => {
 
 function writeFeedbackSetting(enabled: boolean): void {
   try {
-    window.localStorage.setItem(FEEDBACK_STORAGE_KEY, enabled ? 'on' : 'off');
+    safeLocalStorage()?.setItem(FEEDBACK_STORAGE_KEY, enabled ? 'on' : 'off');
   } catch (err) {
     console.warn('Could not persist move-feedback setting', err);
   }
@@ -1267,12 +1289,15 @@ function safeSessionStorage(): Storage | null {
   }
 }
 
+/** The browser's storage; under a test override (`?datum=` / `?sezona=`) this tab's view of it, which never writes to the real one. */
 function safeLocalStorage(): Storage | null {
+  let local: Storage | null = null;
   try {
-    return window.localStorage;
+    local = window.localStorage;
   } catch {
-    return null; // blocked storage behaves like a first visit
+    // blocked storage behaves like a first visit
   }
+  return seasonTest !== null ? tabOnlyStorage(local, safeSessionStorage()) : local;
 }
 
 // Compact panel: once the first move is played, fold the settings away (on every width —

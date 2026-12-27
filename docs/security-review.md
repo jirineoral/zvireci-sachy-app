@@ -1107,3 +1107,16 @@ home-screen app (display-mode standalone). Files: `scripts/sw-template.js`,
 - **Privacy page.** `public/soukromi.html` already says the app keeps its own files in the
   browser cache for offline use; it does not yet mention the explicit download. Text change
   left to the owner (not part of this branch).
+
+### 2026-12-27 — seasons by date and the `?datum=` / `?sezona=` test override (branch `seasons-release`)
+
+Season table `public/piece-sets/seasons.json`, `src/seasons.ts`, five Masopust characters. No new host, no CSP
+change, nothing sent anywhere.
+
+- **URL parameters.** `datum` must match `RRRR-MM-DD` and be a real day, `sezona` must match `[a-z0-9-]+` and
+  exist in the table; anything else is ignored. The value is shown through `textContent`; the `<html>` class comes
+  from the table, never from the URL.
+- **No effect on stored data.** While an override is active `safeLocalStorage()` returns a view that reads the real
+  values and writes only to this tab's `sessionStorage` (`skm.test:*`), and finished games are not written to
+  IndexedDB. A crafted link can only show another season's look, with a red strip saying so.
+- **Published files.** Stand-in art is never offered on the public build without an override.

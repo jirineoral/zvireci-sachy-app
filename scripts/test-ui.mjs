@@ -422,6 +422,8 @@ for (const viewport of ['desktop', 'mobile']) {
     await page2.waitForSelector('.resume-dialog[open]', { state: 'hidden' });
     await page2.waitForFunction((n) => document.querySelectorAll('.move-list li > span.san').length === n, before.count);
     assert((await movesText(page2)) === before.moves, 'moves differ after resume');
+    // The engine may still be loading ("načítám engine…") on a busy machine; the settled status must match.
+    await page2.waitForFunction((t) => document.querySelector('.status')?.textContent?.trim() === t.trim(), before.status, { timeout: 20000 }).catch(() => {});
     assert((await statusText(page2)) === before.status, `status differs: ${await statusText(page2)}`);
     assert((await page2.inputValue('select.difficulty')) === '4', 'difficulty differs after resume');
     assert(!(await visible(page2, '.board-start')), '▶ Hrát shown on a resumed game');

@@ -742,6 +742,58 @@ test('season Masopust: the real date opens it without an override; ?sezona= forc
   for (const p of [real, forced, off]) await p.context.close();
 });
 
+test('season Masopust: opens on 26 Jan and is gone on 10 Feb 2027, on the real date and on ?datum=', async ({ browser, url }) => {
+  const days = [['2027-01-25', false], ['2027-01-26', true], ['2027-02-09', true], ['2027-02-10', false]];
+  for (const [day, open] of days) {
+    const real = await newPage(browser, 'mobile', { date: day });
+    await load(real.page, url);
+    const tested = await newPage(browser, 'mobile', { date: '2026-12-27' });
+    await load(tested.page, `${url}?datum=${day}`);
+    for (const [how, p] of [['real date', real], ['?datum=', tested]]) {
+      assert((await htmlHas(p.page, 'skm-board-masopust')) === open, `${day} (${how}): Masopust board should be ${open ? 'on' : 'off'}`);
+      assert(!(await htmlHas(p.page, 'skm-board-vanoce')), `${day} (${how}): Christmas board`);
+      const players = await optionValues(p.page, 'select.animal');
+      assert(MASOPUST_IDS.every((id) => players.includes(id) === open), `${day} (${how}): characters offered: ${players}`);
+      assert(p.errors.length === 0, `${day} (${how}): page errors: ${p.errors.join(' | ')}`);
+      await p.context.close();
+    }
+  }
+});
+
+test('season test date: a game played on it stays in the tab; the real game in progress is neither offered nor replaced', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop');
+  await load(page, url);
+  await playOpening(page);
+  const real = await storageOf(page, 'skm.savedGame');
+  assert(real !== null, 'no real game saved');
+  await load(page, `${url}?datum=2027-02-05`);
+  await page.waitForTimeout(500);
+  assert((await page.locator('.resume-dialog[open]').count()) === 0, 'the real game was offered on a test date');
+  await playOpening(page);
+  assert((await storageOf(page, 'skm.savedGame')) === real, 'a test-date game replaced the real one');
+  assert((await page.evaluate(() => sessionStorage.getItem('skm.test:skm.savedGame'))) !== null, 'the test-date game is not kept in the tab');
+  await load(page, `${url}?datum=&sezona=`);
+  await page.waitForSelector('.resume-dialog[open]', { timeout: 10000 });
+  await page.click('.resume-yes');
+  await page.waitForFunction((n) => document.querySelectorAll('.move-list li > span.san').length === n, JSON.parse(real).sans.length);
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('resume: a Masopust game saved on the last day resumes after the season with ordinary characters', async ({ browser, url }) => {
+  const saved = { v: 1, savedAt: new Date('2027-02-09T18:00:00').getTime(), sans: ['e4', 'e5'], humanColor: 'w', twoPlayer: false, level: 1, undosLeft: null, plies: [null, null], opponent: 'sasci', player: 'koblizci' };
+  const { page, context, errors } = await newPage(browser, 'mobile', { date: '2027-02-10', local: { 'skm.savedGame': JSON.stringify(saved) } });
+  await load(page, url);
+  await page.waitForSelector('.resume-dialog[open]', { timeout: 10000 });
+  await page.click('.resume-yes');
+  await page.waitForFunction(() => document.querySelectorAll('.move-list li > span.san').length === 2);
+  const classes = await page.evaluate(() => [...document.documentElement.classList].filter((c) => /^skm-(white|black)-/.test(c)));
+  assert(classes.length === 2 && classes.every((c) => !MASOPUST_IDS.includes(c.replace(/^skm-(white|black)-/, ''))), `characters after the season: ${classes}`);
+  assert(!(await htmlHas(page, 'skm-board-masopust')), 'Masopust board after the season');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
 test('seasons: Christmas reads the first switch keys; each season keeps its own pick; the owl greets in the seasonal theme', async ({ browser, url }) => {
   // Stored by the previous (Christmas-only) version: off/on and the picks live under the old keys.
   const old = await newPage(browser, 'desktop', { date: '2026-12-15', local: { 'skm.animal.xmas': 'andele', 'skm.opponent.xmas': 'certi' } });
@@ -767,7 +819,14 @@ test('seasons: Christmas reads the first switch keys; each season keeps its own 
 const devsite = process.argv.includes('--devsite');
 const only = process.argv.slice(2).find((a) => !a.startsWith('--'));
 if (devsite) tests.splice(0, tests.length, ...themeTests);
-const selected = tests.filter((t) => !only || t.name.includes(only));
+// `--shard=2/3` runs every third test starting with the second: independent processes over one built dist/.
+const shardArg = process.argv.find((a) => a.startsWith('--shard='));
+const shard = shardArg ? /^--shard=([1-9]\d*)\/([1-9]\d*)$/.exec(shardArg) : null;
+if (shardArg && (!shard || Number(shard[1]) > Number(shard[2]))) {
+  console.error(`UI smoke: bad ${shardArg} (want --shard=<i>/<n>)`);
+  process.exit(1);
+}
+const selected = tests.filter((t) => !only || t.name.includes(only)).filter((_, i) => !shard || i % Number(shard[2]) === Number(shard[1]) - 1);
 if (selected.length === 0) {
   console.error(`UI smoke: no test matches "${only}"`);
   process.exit(1);
@@ -776,8 +835,7 @@ const server = await startPreview(devsite ? 'dist-devsite' : 'dist');
 const browser = await launchBrowser();
 let failed = 0;
 try {
-  for (const t of tests) {
-    if (only && !t.name.includes(only)) continue;
+  for (const t of selected) {
     const started = Date.now();
     try {
       await t.fn({ browser, url: server.url });
@@ -791,5 +849,5 @@ try {
   await browser.close();
   await server.close();
 }
-console.log(failed === 0 ? `\nUI smoke: all ${only ? 'selected' : tests.length} passed` : `\nUI smoke: ${failed} failed`);
+console.log(failed === 0 ? `\nUI smoke: all ${selected.length}${selected.length < tests.length ? ` selected (of ${tests.length})` : ''} passed` : `\nUI smoke: ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

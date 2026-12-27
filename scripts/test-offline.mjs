@@ -123,6 +123,14 @@ try {
   await waitForBoot(page);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 60000 });
 
+  step('install warmed the character library and the season table');
+  const warmed = await page.evaluate(async () => {
+    const cache = await caches.open('skm-runtime');
+    const paths = ['/piece-sets/sets.json', '/piece-sets/seasons.json', '/piece-sets/animals/animals.json'];
+    return Promise.all(paths.map(async (p) => [p, (await cache.match(p)) !== undefined]));
+  });
+  assert(warmed.every(([, ok]) => ok), `not cached at install: ${JSON.stringify(warmed)}`);
+
   step(`offline download (${CLIP_COUNT} clips + pieces + engine)`);
   await page.waitForSelector('.offline-row:not([hidden]) .offline-download:not([disabled])', { timeout: 30000 });
   const label = (await page.textContent('.offline-download')) ?? '';

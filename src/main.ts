@@ -178,8 +178,14 @@ const DIFFICULTY_STORAGE_KEY = 'skm.difficulty';
 // U1 §8.1: beginner defaults for genuinely new users only — decided before any setting is
 // read (localStorage at once; a browser with no `skm.*` key also asks IndexedDB for saved games).
 const uiVersion = initUiVersion(safeLocalStorage());
+// Seasons (IDEA-79): `?datum=RRRR-MM-DD` / `?sezona=<id>` test the seasonal content out of its
+// window (this tab only, sessionStorage); a visible strip says the date is not real (below).
+const seasonOverride = readSeasonOverride(location.search, safeSessionStorage());
+const seasonTest = overrideLabel(seasonOverride);
+/** Where the game in progress is kept. A game played on a test date stays in its tab: it never replaces, and is never mixed with, the real one. */
+const savedGameStorage = (): Storage | null => (seasonTest !== null ? tabOnlyStorage(null, safeSessionStorage()) : safeLocalStorage());
 // A game left in the middle by the last visit (offered once the board is up, see offerResume).
-const savedAtBoot: SavedGame | null = readSavedGame(safeLocalStorage());
+const savedAtBoot: SavedGame | null = readSavedGame(savedGameStorage());
 /** What the board holds, for the matchup line (a puzzle or an ending is never "two players"). */
 let boardMode: 'play' | 'puzzle' | 'training' | 'lesson' = 'play';
 
@@ -245,12 +251,12 @@ controller = new GameController(
     onSaveGame: (saved) => {
       // A campaign game is not resumed (its opponent and strength live only in the session).
       if (saved === null || campaignOpponent !== null) {
-        writeSavedGame(safeLocalStorage(), null);
+        writeSavedGame(savedGameStorage(), null);
         return;
       }
       const opponent = pieceSets?.animalOf(saved.humanColor === 'w' ? 'b' : 'w')?.id ?? null;
       const player = pieceSets?.animalOf(saved.humanColor)?.id ?? null;
-      writeSavedGame(safeLocalStorage(), { ...saved, opponent, player });
+      writeSavedGame(savedGameStorage(), { ...saved, opponent, player });
     },
     onResume: (saved) => {
       boardMode = 'play';
@@ -404,10 +410,7 @@ if (__DEV_SITE__) {
   document.title = `[DEV] ${document.title}`;
   document.documentElement.classList.add('dev-site');
 }
-// Seasons (IDEA-79): `?datum=RRRR-MM-DD` / `?sezona=<id>` test the seasonal content out of its
-// window (this tab only, sessionStorage); a visible strip says the date is not real.
-const seasonOverride = readSeasonOverride(location.search, safeSessionStorage());
-const seasonTest = overrideLabel(seasonOverride);
+// The test override (read at the top of this file) is always visible.
 if (seasonTest !== null) {
   const strip = document.createElement('div');
   strip.className = 'season-test-strip';
@@ -825,7 +828,7 @@ async function offerResume(saved: SavedGame, introDone: Promise<void>): Promise<
   const resume = await promptResume(requireElement<HTMLDialogElement>(app, '.resume-dialog'), `${who}, ${moveNo}. tah. Chceš pokračovat?`);
   // Another tab may have played on meanwhile: work from what storage holds now, and only
   // forget it when it is still the game that was offered.
-  const current = readSavedGame(safeLocalStorage());
+  const current = readSavedGame(savedGameStorage());
   if (resume) {
     if (current) await game.resumeGame(current);
     else game.discardSavedGame(false);

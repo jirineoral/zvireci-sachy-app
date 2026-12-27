@@ -37,7 +37,8 @@ function shouldWarm(relPath) {
   if (relPath.endsWith('.md')) return false;
   if (relPath.startsWith('engine/') && relPath.endsWith('.wasm')) return true;
   if (/^(splash|lessons|sounds|puzzles)\//.test(relPath)) return true;
-  if (relPath === 'piece-sets/sets.json' || relPath === 'piece-sets/animals/animals.json') return true;
+  // seasons.json: without it an installed app that goes offline right after an update has no open season.
+  if (['piece-sets/sets.json', 'piece-sets/seasons.json', 'piece-sets/animals/animals.json'].includes(relPath)) return true;
   // The default pair (src/piece-sets.ts DEFAULT_ANIMAL and its partner).
   return relPath.startsWith('piece-sets/animals/kuzlata/') || relPath.startsWith('piece-sets/animals/zabky/');
 }

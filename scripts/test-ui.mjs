@@ -211,6 +211,45 @@ test('existing user known only by a saved game (IndexedDB): old defaults kept', 
   await context.close();
 });
 
+test('season test date: deleting a saved game there does not touch the stored one', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'mobile');
+  await page.goto(`${url}soukromi.html`);
+  const games = (put) =>
+    page.evaluate(
+      (record) =>
+        new Promise((resolve, reject) => {
+          const req = indexedDB.open('skm', 2);
+          req.onupgradeneeded = () => {
+            req.result.createObjectStore('userSets', { keyPath: 'id' });
+            req.result.createObjectStore('games', { keyPath: 'id' }).createIndex('playedAt', 'playedAt');
+          };
+          req.onsuccess = () => {
+            const tx = req.result.transaction('games', 'readwrite');
+            if (record) tx.objectStore('games').put(record);
+            const count = tx.objectStore('games').count();
+            tx.oncomplete = () => {
+              req.result.close();
+              resolve(count.result);
+            };
+            tx.onerror = () => reject(tx.error);
+          };
+          req.onerror = () => reject(req.error);
+        }),
+      put,
+    );
+  await games({ id: 'test-1', playedAt: Date.now(), startFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', sans: ['e4'], result: '*', humanColor: 'w', white: 'a', black: 'b', plies: [null], source: 'app', level: 3 });
+  page.on('dialog', (d) => void d.accept());
+  for (const [query, left] of [['?datum=2027-01-26', 1], ['?datum=&sezona=', 0]]) {
+    await load(page, `${url}${query}`);
+    await page.click('button.games');
+    await page.locator('.games-delete').first().click();
+    await page.waitForTimeout(500);
+    assert((await games(null)) === left, `${query}: ${await games(null)} stored games, expected ${left}`);
+  }
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
 test('mid-game Úlohy asks first; "Ne" keeps the game, "Ano" starts a puzzle (no undo, board in view)', async ({ browser, url }) => {
   const { page, context, errors } = await newPage(browser, 'mobile');
   await load(page, url);

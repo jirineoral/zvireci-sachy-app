@@ -456,15 +456,31 @@ function reloadWhenSeasonTurns(bootSeasonId: string | null): void {
 function tabOnlyStorage(local: Storage | null, session: Storage | null): Storage | null {
   if (session === null) return null; // nowhere to keep test values: keep nothing
   const prefix = 'skm.test:';
+  const gone = 'skm.test-gone:'; // removed in this tab: the real value must not show through again
   return {
-    getItem: (key: string) => session.getItem(prefix + key) ?? local?.getItem(key) ?? null,
+    getItem: (key: string) => session.getItem(prefix + key) ?? (session.getItem(gone + key) === null ? (local?.getItem(key) ?? null) : null),
     setItem: (key: string, value: string) => session.setItem(prefix + key, value),
-    removeItem: (key: string) => session.removeItem(prefix + key),
+    removeItem: (key: string) => {
+      session.removeItem(prefix + key);
+      session.setItem(gone + key, '1');
+    },
     key: (index: number) => local?.key(index) ?? null,
     get length() {
       return local?.length ?? 0;
     },
   } as Storage;
+}
+
+/** On a test date the IndexedDB stores (saved games, own pieces) can be read but not changed. */
+function readOnlyOnTestDate<S extends { save(item: never): Promise<unknown>; remove(id: string): Promise<unknown> }>(store: S): S {
+  if (seasonTest === null) return store;
+  return new Proxy(store, {
+    get(target, prop) {
+      if (prop === 'save' || prop === 'remove') return () => Promise.resolve();
+      const value: unknown = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
 }
 
 /** A short burst of CSS confetti over the page (at most 30 pieces; none with reduced motion). */
@@ -728,7 +744,8 @@ function showSaveError(text: string): void {
     saveErrorEl.hidden = true;
   }, 10_000);
 }
-void openGameStore().then((store) => {
+void openGameStore().then((opened) => {
+  const store = readOnlyOnTestDate(opened);
   gameStore = store;
   const dialog = buildGamesDialog({
     dialog: requireElement<HTMLDialogElement>(app, '.games-dialog'),
@@ -794,7 +811,8 @@ sideSelect.replaceChildren(new Option('náhodně', 'random'), new Option('bílá
 
 // User sets (IndexedDB, or memory when blocked) are read first so a reload can restore one.
 void openUserSetStore()
-  .then(async (store) => {
+  .then(async (opened) => {
+    const store = readOnlyOnTestDate(opened);
     const userSets = await store.list().catch((err) => {
       console.warn('Could not read user piece sets', err);
       return [];

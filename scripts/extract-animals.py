@@ -103,13 +103,21 @@ POCKET_OVERRIDES: dict[tuple[str, str, str, int], bool] = {
     ("darecky", "light", "K", 0): False,
     ("darecky", "light", "K", 1): False,
     ("darecky", "dark", "N", 0): False,  # white highlight on the helmet, not a hole
+    ("kobyly", "light", "Q", 0): False,  # white of the eye (the same spot is kept on her siblings)
+    ("sasci", "light", "R", 0): False,  # highlight on the battlement, not a hole
 }
 
 # Characters whose art has flat white details (sugar icing on the gingerbread kids): only
 # pockets at least this large (the gap between the king's arm and sceptre) are background.
 # Glass highlights on the baubles and snow on the light firs are white too.
 # Keys are "<character>" or "<character>/<side>" (the side-specific key wins).
-POCKET_MIN_CLEAR_AREA: dict[str, int] = {"pernicci": 1000, "ozdoby": 1000, "jedlicky/light": 1000}
+# Doughnuts and chimney sweeps have no enclosed background at all: every pocket is sugar or eye white.
+NO_POCKETS = 10**9
+POCKET_MIN_CLEAR_AREA: dict[str, int] = {"pernicci": 1000, "ozdoby": 1000, "jedlicky/light": 1000, "koblizci": NO_POCKETS, "kominici": NO_POCKETS}
+
+# Cleared pockets that also take the slightly shaded sheet colour around them (the corner between
+# the jester's cap and its bell); the dark outline stops the growth.
+POCKET_GROW: set[tuple[str, str]] = {("sasci", "P")}
 
 
 # ---- fast connected components (BFS over pixel coordinates) -----------------------------
@@ -271,6 +279,9 @@ def cut_piece(character: str, side: str, role: str, sh: Sheet, comp: np.ndarray,
         print(f"    {character} {side} {role} pocket #{idx}: area {int(cand.sum())} at ({int(xs.mean()) + x0},{int(ys.mean()) + y0}) -> {'CLEAR' if clear else 'keep'} ({why})")
         piece.pockets.append((idx, int(cand.sum()), int(xs.mean()) + x0, int(ys.mean()) + y0, 0 if clear else 1))
         if clear:
+            if (character, role) in POCKET_GROW:
+                near = np.abs(sh.rgb[y0:y1, x0:x1] - sh.bg_color).sum(axis=2) <= WHITE_BG_TOL
+                cand = ep.flood(near & piece.opaque, cand)
             piece.opaque &= ~cand
     if not dry_run:
         DEBUG_DIR.mkdir(parents=True, exist_ok=True)

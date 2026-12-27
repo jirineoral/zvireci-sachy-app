@@ -766,12 +766,33 @@ test('season test date: a game played on it stays in the tab; the real game in p
   await playOpening(page);
   const real = await storageOf(page, 'skm.savedGame');
   assert(real !== null, 'no real game saved');
+  const everything = () => page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
+  const savedGames = () => page.evaluate(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open('skm');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const count = open.result.transaction('games').objectStore('games').count();
+      count.onsuccess = () => { open.result.close(); resolve(count.result); };
+    };
+  }));
+  const before = await everything();
+  const gamesBefore = await savedGames();
   await load(page, `${url}?datum=2027-02-05`);
   await page.waitForTimeout(500);
   assert((await page.locator('.resume-dialog[open]').count()) === 0, 'the real game was offered on a test date');
   await playOpening(page);
   assert((await storageOf(page, 'skm.savedGame')) === real, 'a test-date game replaced the real one');
   assert((await page.evaluate(() => sessionStorage.getItem('skm.test:skm.savedGame'))) !== null, 'the test-date game is not kept in the tab');
+  // Other settings, and a finished (resigned) game, stay out of the stored data too.
+  await page.evaluate(() => (document.querySelector('details.settings').open = true));
+  await page.selectOption('select.sound-setting', { index: 1 });
+  await page.selectOption('select.difficulty', '2');
+  await page.click('.resign');
+  const yes = page.locator('.confirm-bar .confirm-yes');
+  if (await yes.isVisible()) await yes.click();
+  await page.waitForTimeout(500);
+  assert((await everything()) === before, `a test date wrote to localStorage: ${before} -> ${await everything()}`);
+  assert((await savedGames()) === gamesBefore, 'a test-date game reached the saved games');
   await load(page, `${url}?datum=&sezona=`);
   await page.waitForSelector('.resume-dialog[open]', { timeout: 10000 });
   await page.click('.resume-yes');
@@ -792,6 +813,40 @@ test('resume: a Masopust game saved on the last day resumes after the season wit
   assert(!(await htmlHas(page, 'skm-board-masopust')), 'Masopust board after the season');
   assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
   await context.close();
+});
+
+test('resume: an ordinary game saved on 25 Jan keeps its characters when Masopust opens the next day', async ({ browser, url }) => {
+  const saved = { v: 1, savedAt: new Date('2027-01-25T18:00:00').getTime(), sans: ['e4', 'e5'], humanColor: 'w', twoPlayer: false, level: 1, undosLeft: null, plies: [null, null], opponent: 'had', player: 'kocky' };
+  const { page, context, errors } = await newPage(browser, 'mobile', { date: '2027-01-26', local: { 'skm.savedGame': JSON.stringify(saved), 'skm.animal': 'kocky' } });
+  await load(page, url);
+  await page.waitForSelector('.resume-dialog[open]', { timeout: 10000 });
+  await page.click('.resume-yes');
+  await page.waitForFunction(() => document.querySelectorAll('.move-list li > span.san').length === 2);
+  assert((await htmlHas(page, 'skm-white-kocky')) && (await htmlHas(page, 'skm-black-had')), `characters changed: ${await page.evaluate(() => document.documentElement.className)}`);
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('season turn: a page left open overnight reloads into the new day, but never during a game', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'mobile', { date: '2027-02-09' });
+  await load(page, url);
+  assert(await htmlHas(page, 'skm-board-masopust'), 'Masopust not open on 9 Feb');
+  const comeBack = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await playOpening(page);
+  await context.clock.setFixedTime(new Date('2027-02-10T08:00:00'));
+  await comeBack();
+  await page.waitForTimeout(800);
+  assert((await plies(page)) >= 2 && (await htmlHas(page, 'skm-board-masopust')), 'a running game was thrown away at the season turn');
+  await context.close();
+  const idle = await newPage(browser, 'mobile', { date: '2027-02-09' });
+  await load(idle.page, url);
+  await idle.context.clock.setFixedTime(new Date('2027-02-10T08:00:00'));
+  await Promise.all([idle.page.waitForEvent('load', { timeout: 10000 }), idle.page.evaluate(() => void setTimeout(() => document.dispatchEvent(new Event('visibilitychange')), 50))]);
+  await idle.page.waitForFunction(() => document.querySelector('select.animal option') !== null);
+  await idle.page.waitForTimeout(300);
+  assert(!(await htmlHas(idle.page, 'skm-board-masopust')), 'still Masopust after the reload on 10 Feb');
+  assert(errors.length === 0 && idle.errors.length === 0, `page errors: ${errors.concat(idle.errors).join(' | ')}`);
+  await idle.context.close();
 });
 
 test('seasons: Christmas reads the first switch keys; each season keeps its own pick; the owl greets in the seasonal theme', async ({ browser, url }) => {

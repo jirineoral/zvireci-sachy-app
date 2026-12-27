@@ -460,17 +460,20 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
     },
     restoreGame(color: Color, opponentId: string | null, playerId: string | null): void {
       humanColor = color;
-      deferCharacters = false;
       const lib = library();
+      // Saved in the other theme (an ordinary game finished after a season opened, or the switch was
+      // flipped since): like a theme change mid-game, it keeps its characters until the next game.
+      const offTheme = (id: string | null): boolean => id !== null && findAny(id) !== null && findAnimal(id) === null;
+      deferCharacters = lib !== null && findAny(playerId) !== null && findAny(opponentId) !== null && (offTheme(playerId) || offTheme(opponentId));
       if (lib) {
         // A random player keeps the character the saved game was played with.
-        if (playerId !== null && findAnimal(playerId)) {
+        if (playerId !== null && (deferCharacters || findAnimal(playerId))) {
           animal = playerId;
           redrawPlayer = false;
         }
         animal = resolvePlayer(lib).id;
       }
-      opponent = opponentId !== null && opponentId !== animal && findAnimal(opponentId) ? opponentId : pickOpponent();
+      opponent = opponentId !== null && opponentId !== animal && opponentFits(opponentId) ? opponentId : pickOpponent();
       apply();
     },
     forceOpponent(id: string | null, gameRunning = false): void {

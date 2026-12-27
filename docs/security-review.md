@@ -1071,3 +1071,39 @@ and the pilot is extended from level 1 to all five levels (1226 texts, ~79 MB).
   audio output cannot be heard) with no new console errors; a level-6 step (not part of this
   recording pass) correctly hides the button, `.lesson-speak.hidden === true`, no error. Not
   merged to `main`, not deployed.
+
+### 2026-12-19 — offline play including read-aloud audio (branch `offline-audio`)
+
+The service worker now also caches the R2 read-aloud clips and can download an "offline pack"
+(every piece set, the engine .wasm, every clip in the one format this browser decodes) on
+request: the ⚙ Nastavení button "Stáhnout čtení nahlas pro offline", automatic in the
+home-screen app (display-mode standalone). Files: `scripts/sw-template.js`,
+`scripts/build-sw.mjs`, `src/offline.ts`, `src/lessons/audio-urls.ts`, `src/lessons/voice.ts`.
+
+- **Nothing new is sent anywhere.** The worker fetches only our own origin and exactly the R2
+  URLs the app already requests (`https://videa.zvirecisachy.cz/lesson-audio/<16-hex>.<ogg|m4a>`,
+  hashes from the bundled `audio-manifest.json`, built into `sw.js`). Clip fetches are `GET`,
+  `mode: 'cors'`, `credentials: 'omit'`, no body. Every other cross-origin request (chess.com,
+  Lichess, relay, analytics, lesson videos) is still passed through untouched.
+- **The worker intercepts only listed clip URLs** (`audioHashOf`: exact origin and path
+  prefix, no query, 16-hex hash that is on the list, known extension). Anything else on
+  `videa.zvirecisachy.cz` (videos, posters) is not touched. So the audio cache is bounded by the
+  list (~1226 clips, ~31 MB Opus or ~51 MB AAC), never by what a page happens to request.
+- **Only CORS 200s are stored** for R2 (never opaque, never 206/errors). Lookups use
+  `ignoreVary` (R2 sends `Vary: Origin`; keys are plain URLs whose bytes do not depend on
+  request headers). Range requests for a cached clip get a 206 sliced from the cached body,
+  416 when out of range; the app itself still plays with fetch + `decodeAudioData`.
+- **CSP unchanged.** Page fetches to R2 were already allowed by `connect-src
+  https://videa.zvirecisachy.cz`; the worker's own fetches are not governed by the page's
+  `<meta>` policy (GitHub Pages sends no CSP header for `sw.js`) and go only to the hosts above.
+- **Cache lifetimes.** `skm-audio-<hash of the clip list>`: a deploy that does not change the
+  audio keeps it; a changed list carries surviving clips over in `activate`, then deletes the
+  old cache. `skm-runtime`/`skm-engine-*` as before; install additionally warms (non-fatally)
+  the files a first visit loads before the worker controls the page.
+- **New localStorage keys** `skm.offline` (`'on'` once the player asked for the download, so
+  it resumes by itself) and `skm.voiceFormat` (`'ogg'`/`'m4a'`, the format that decoded) —
+  validated on read, garbage ignored. `navigator.storage.persist()` is requested when a
+  download starts (best effort, no prompt in Chromium/Safari).
+- **Privacy page.** `public/soukromi.html` already says the app keeps its own files in the
+  browser cache for offline use; it does not yet mention the explicit download. Text change
+  left to the owner (not part of this branch).

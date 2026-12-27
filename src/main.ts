@@ -23,6 +23,8 @@ import { initSounds, play, readSoundSetting, writeSoundSetting } from './sounds'
 import { initVoice, readSpeakSetting, stopSpeaking, writeSpeakSetting } from './lessons/voice';
 import { campaignStep, moveInOrder, readCampaign, recordCampaignGame, resetProgress, skipOpponent, writeCampaign, type CampaignState } from './campaign';
 import { DEFAULT_DIFFICULTY, interpolateDifficulty, isDifficultyLevel, type Difficulty, type DifficultyLevel } from './difficulty';
+import { promptResume } from './ui/resume-dialog';
+import { readSavedGame, writeSavedGame, type SavedGame } from './saved-game';
 import { createIntro, readIntroSetting, shownThisSession, writeIntroSetting } from './intro/intro';
 import { buildIntroPool } from './intro/pool';
 import { guardDialog, requireElement } from './ui/dom';
@@ -39,6 +41,7 @@ import { buildLessonPanel, OWL, teacherInfo } from './ui/lesson-panel';
 import { promptPromotion } from './ui/promotion-dialog';
 import { initUiVersion } from './ui-version';
 import { registerServiceWorker } from './pwa';
+import { initOfflineDownload } from './offline';
 
 registerServiceWorker(); // PWA (R12 step 1): production builds only, see src/pwa.ts
 
@@ -82,6 +85,11 @@ app.innerHTML = `
         <label>Nástup figurek <select class="drop-setting"></select></label>
         <label>Zvuky <select class="sound-setting"></select></label>
         <label>Sova čte nahlas <select class="speak-setting"></select></label>
+        <div class="offline-row" hidden>
+          <button type="button" class="offline-download">Stáhnout čtení nahlas pro offline</button>
+          <progress class="offline-progress" max="1" value="0" hidden></progress>
+          <p class="offline-status" role="status" aria-live="polite"></p>
+        </div>
         <button type="button" class="user-sets-open">Vlastní figurky…</button>
       </div>
     </details>
@@ -146,6 +154,7 @@ app.innerHTML = `
     </footer>
   </aside>
   <dialog class="promotion-dialog"></dialog>
+  <dialog class="resume-dialog"></dialog>
   <dialog class="user-sets-dialog"></dialog>
   <dialog class="games-dialog"></dialog>
   <dialog class="campaign-dialog"></dialog>
@@ -169,6 +178,8 @@ const DIFFICULTY_STORAGE_KEY = 'skm.difficulty';
 // U1 §8.1: beginner defaults for genuinely new users only — decided before any setting is
 // read (localStorage at once; a browser with no `skm.*` key also asks IndexedDB for saved games).
 const uiVersion = initUiVersion(safeLocalStorage());
+// A game left in the middle by the last visit (offered once the board is up, see offerResume).
+const savedAtBoot: SavedGame | null = readSavedGame(safeLocalStorage());
 /** What the board holds, for the matchup line (a puzzle or an ending is never "two players"). */
 let boardMode: 'play' | 'puzzle' | 'training' | 'lesson' = 'play';
 
@@ -230,6 +241,24 @@ controller = new GameController(
     difficulty: readDifficultySetting(),
     onDifficultyChange: writeDifficultySetting,
     confirmDiscard: () => confirmDiscard(requireElement<HTMLElement>(app, '.buttons')),
+    savedGamePending: savedAtBoot !== null,
+    onSaveGame: (saved) => {
+      // A campaign game is not resumed (its opponent and strength live only in the session).
+      if (saved === null || campaignOpponent !== null) {
+        writeSavedGame(safeLocalStorage(), null);
+        return;
+      }
+      const opponent = pieceSets?.animalOf(saved.humanColor === 'w' ? 'b' : 'w')?.id ?? null;
+      const player = pieceSets?.animalOf(saved.humanColor)?.id ?? null;
+      writeSavedGame(safeLocalStorage(), { ...saved, opponent, player });
+    },
+    onResume: (saved) => {
+      boardMode = 'play';
+      endgamePanel.close();
+      pieceSets?.restoreGame(saved.humanColor, saved.opponent, saved.player);
+      renderMatchup();
+      onBoardStart();
+    },
     // Voices, colour preference and the drawn pair live in the piece-set manager, which
     // loads after the controller exists (hence the late lookups).
     voiceOf: (color) => pieceSets?.animalOf(color) ?? null,
@@ -471,6 +500,16 @@ speakSelect.value = readSpeakSetting(safeLocalStorage()) ? 'on' : 'off';
 speakSelect.addEventListener('change', () => {
   writeSpeakSetting(safeLocalStorage(), speakSelect.value === 'on');
   if (speakSelect.value === 'off') stopSpeaking();
+});
+
+// Offline download (2026-12-19): all pieces, the engine and the read-aloud clips into the
+// service worker's caches - automatic in the home-screen app, a button here otherwise.
+initOfflineDownload({
+  row: requireElement<HTMLElement>(app, '.offline-row'),
+  button: requireElement<HTMLButtonElement>(app, '.offline-download'),
+  progress: requireElement<HTMLProgressElement>(app, '.offline-progress'),
+  status: requireElement<HTMLElement>(app, '.offline-status'),
+  storage: safeLocalStorage(),
 });
 function announcement(): Announcement {
   const manager = pieceSets;
@@ -744,6 +783,7 @@ void openUserSetStore()
     wireCampaign(manager, rerender);
     const dialog = buildUserSetsDialog({ dialog: userSetsDialog, store, manager, onChanged: rerender });
     userSetsButton.addEventListener('click', () => dialog.open());
+    let introDone: Promise<void> = Promise.resolve();
     if (introWanted) {
       const library = manager.families.find((f) => f.library);
       const pool = buildIntroPool({
@@ -752,7 +792,7 @@ void openUserSetStore()
         animals: library?.library?.animals ?? [],
         userSets,
       });
-      void intro.start(pool);
+      introDone = intro.start(pool).catch((err) => console.error('intro failed', err));
     }
     // The controller opened its first game before the preferences were known: draw again
     // (no move has been played yet; a new game is what a colour change means anyway) —
@@ -763,12 +803,34 @@ void openUserSetStore()
       manager.startGame(game.humanSide);
       renderMatchup();
     } else {
-      void game.newGame().catch((err) => console.error('newGame failed', err));
+      void game
+        .newGame()
+        .then(() => (savedAtBoot ? offerResume(savedAtBoot, introDone) : undefined))
+        .catch((err) => console.error('newGame failed', err));
     }
   })
   .catch((err) => console.error('Piece sets failed to initialise', err));
 
 const COLOR_NAME: Record<'w' | 'b', string> = { w: 'bílé', b: 'černé' };
+
+/**
+ * After the intro: the last visit ended in the middle of a game — continue it or start anew.
+ * Skipped (the saved game stays for the next visit) when a game over a link took the board.
+ */
+async function offerResume(saved: SavedGame, introDone: Promise<void>): Promise<void> {
+  await introDone;
+  if (game.isRemote || friendPanel.active || !game.preGame) return;
+  const moveNo = Math.ceil(saved.sans.length / 2);
+  const who = saved.twoPlayer ? 'Dva hráči' : `Hraješ za ${COLOR_NAME[saved.humanColor]}`;
+  const resume = await promptResume(requireElement<HTMLDialogElement>(app, '.resume-dialog'), `${who}, ${moveNo}. tah. Chceš pokračovat?`);
+  // Another tab may have played on meanwhile: work from what storage holds now, and only
+  // forget it when it is still the game that was offered.
+  const current = readSavedGame(safeLocalStorage());
+  if (resume) {
+    if (current) await game.resumeGame(current);
+    else game.discardSavedGame(false);
+  } else game.discardSavedGame(current === null || current.savedAt === saved.savedAt);
+}
 
 /** "Ty: kůzlata (bílé) · Soupeř: hadi (černé)" — the resolved pair of the current game. */
 function renderMatchup(): void {
@@ -788,7 +850,7 @@ function renderMatchup(): void {
     matchupEl.textContent = '';
     return;
   }
-  if (manager.colorPreference === 'two' && boardMode === 'play') {
+  if (game.twoPlayerGame && boardMode === 'play') {
     matchupEl.textContent = `Dva hráči · ${COLOR_NAME[manager.humanColor]}: ${me?.name ?? '?'} · ${COLOR_NAME[other]}: ${them?.name ?? '?'}`;
     return;
   }

@@ -3,7 +3,7 @@
 // Shared test vectors with the Eso platformer (sezonni-twisty-hry-navrh-2026-11.md, chapter 1):
 // Easter Sunday 2026-04-05, 2027-03-28, 2028-04-16; Ash Wednesday 2027-02-10, 2028-03-01.
 import './ts-hooks.mjs';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -61,9 +61,10 @@ for (const good of ['01-06', 'easter', 'easter-46', 'ashwed+0', 'ashwed-15']) eq
 
 // --- windows from the table ---
 const table = S.parseSeasons(JSON.parse(readFileSync(join(root, 'public/piece-sets/seasons.json'), 'utf8')));
-eq(table.map((s) => s.id), ['vanoce', 'masopust'], 'seasons.json ids');
+eq(table.map((s) => s.id), ['vanoce', 'masopust', 'velikonoce'], 'seasons.json ids');
 const vanoce = table.find((s) => s.id === 'vanoce');
 const masopust = table.find((s) => s.id === 'masopust');
+const velikonoce = table.find((s) => s.id === 'velikonoce');
 const win = (s, y) => {
   const w = S.seasonWindow(s, y);
   return `${iso(w.start)}..${iso(w.end)}`;
@@ -76,6 +77,13 @@ const MASOPUST = {
   2030: '2030-02-19..2030-03-05',
 };
 for (const [y, want] of Object.entries(MASOPUST)) eq(win(masopust, Number(y)), want, `Masopust window ${y}`);
+const VELIKONOCE = {
+  2027: '2027-02-28..2027-03-29',
+  2028: '2028-03-19..2028-04-17',
+  2029: '2029-03-04..2029-04-02',
+  2030: '2030-03-24..2030-04-22',
+};
+for (const [y, want] of Object.entries(VELIKONOCE)) eq(win(velikonoce, Number(y)), want, `Easter window ${y}`);
 
 // --- inSeason, both ends included ---
 const inS = [
@@ -100,6 +108,14 @@ const inS = [
   [masopust, '2030-02-18', false],
   [masopust, '2030-03-05', true],
   [masopust, '2030-03-06', false],
+  [velikonoce, '2027-02-27', false],
+  [velikonoce, '2027-02-28', true],
+  [velikonoce, '2027-03-28', true], // Easter Sunday
+  [velikonoce, '2027-03-29', true], // Easter Monday: the last day
+  [velikonoce, '2027-03-30', false],
+  [velikonoce, '2028-03-18', false],
+  [velikonoce, '2028-04-17', true],
+  [velikonoce, '2028-04-18', false],
 ];
 for (const [s, day, want] of inS) eq(S.inSeason(s, at(day)), want, `inSeason ${s.id} ${day}`);
 eq(S.inSeason(vanoce, new Date(2026, 11, 1, 0, 0, 0)), true, 'midnight starts the window (local time)');
@@ -111,7 +127,10 @@ eq(S.activeSeason(table, at('2026-12-24'))?.id ?? null, 'vanoce', 'Christmas on 
 eq(S.activeSeason(table, at('2027-02-05'))?.id ?? null, 'masopust', 'Masopust on 5 Feb 2027');
 eq(S.currentOrNextSeason(table, at('2026-11-26'))?.id ?? null, 'vanoce', 'next after 26 Nov is Christmas');
 eq(S.currentOrNextSeason(table, at('2027-01-07'))?.id ?? null, 'masopust', 'next after 7 Jan is Masopust');
-eq(S.currentOrNextSeason(table, at('2027-02-10'))?.id ?? null, 'vanoce', 'next after Masopust is Christmas (table has two seasons)');
+eq(S.currentOrNextSeason(table, at('2027-02-10'))?.id ?? null, 'velikonoce', 'next after Masopust is Easter');
+eq(S.activeSeason(table, at('2027-02-20'))?.id ?? null, null, 'the gap between Masopust and Easter 2027');
+eq(S.activeSeason(table, at('2027-03-15'))?.id ?? null, 'velikonoce', 'Easter on 15 Mar 2027');
+eq(S.currentOrNextSeason(table, at('2027-03-30'))?.id ?? null, 'vanoce', 'next after Easter is Christmas (table has three seasons)');
 eq(S.currentOrNextSeason(table, at('2026-12-31'))?.id ?? null, 'vanoce', '31 Dec is inside Christmas');
 eq(S.currentOrNextSeason(table, at('2029-01-07'))?.id ?? null, 'masopust', '7 Jan 2029: Masopust starts 30 Jan of the same year');
 
@@ -168,12 +187,12 @@ const none = { date: null, season: null };
 eq(S.pickSeason(table, at('2026-11-26'), none, false)?.id ?? null, null, 'public build out of season');
 eq(S.pickSeason(table, at('2026-12-02'), none, false)?.id ?? null, 'vanoce', 'public build in Christmas');
 eq(S.pickSeason(table, at('2026-11-26'), { date: { y: 2027, m: 2, d: 5 }, season: null }, false)?.id ?? null, 'masopust', '?datum= in Masopust');
-eq(S.pickSeason(table, at('2026-12-02'), { date: { y: 2027, m: 3, d: 15 }, season: null }, false)?.id ?? null, null, '?datum= out of season beats the real Christmas');
+eq(S.pickSeason(table, at('2026-12-02'), { date: { y: 2027, m: 4, d: 10 }, season: null }, false)?.id ?? null, null, '?datum= out of season beats the real Christmas');
 eq(S.pickSeason(table, at('2026-07-01'), { date: null, season: 'masopust' }, false)?.id ?? null, 'masopust', '?sezona= forces');
 eq(S.pickSeason(table, at('2026-12-02'), { date: null, season: 'neexistuje' }, false)?.id ?? null, 'vanoce', 'unknown ?sezona= falls back to the date');
 eq(S.pickSeason(table, at('2026-11-26'), none, true)?.id ?? null, 'vanoce', 'dev site previews the next season');
 eq(S.pickSeason(table, at('2027-01-10'), none, true)?.id ?? null, 'masopust', 'dev site previews Masopust after Christmas');
-eq(S.pickSeason(table, at('2027-03-15'), { date: { y: 2027, m: 3, d: 15 }, season: null }, true)?.id ?? null, null, 'dev site with ?datum= follows the date');
+eq(S.pickSeason(table, at('2027-04-10'), { date: { y: 2027, m: 4, d: 10 }, season: null }, true)?.id ?? null, null, 'dev site with ?datum= follows the date');
 
 // --- animals.json refers to known seasons only ---
 const animals = JSON.parse(readFileSync(join(root, 'public/piece-sets/animals/animals.json'), 'utf8')).animals;
@@ -186,6 +205,16 @@ for (const a of animals) {
   eq(a.season, legacy, `animals.json: ${a.id} keeps the window the previous shell understands`);
 }
 eq(animals.filter((a) => a.seasonId === 'masopust').map((a) => a.id), ['koblizci', 'medvedi', 'kominici', 'kobyly', 'sasci'], 'five Masopust characters');
+eq(animals.filter((a) => a.seasonId === 'velikonoce').map((a) => a.id), ['kraslice', 'zajicci', 'kuratka', 'beranci', 'pomlazky'], 'five Easter characters');
+// Stand-in art never reaches the public build: a seasonal character is either drawn (it has a sheet) or marked.
+for (const a of animals.filter((x) => x.seasonId)) {
+  eq(a.placeholder === true, !existsSync(join(root, `assets/source/animals/${a.id}.png`)), `animals.json: ${a.id} "placeholder" matches the missing sheet`);
+  eq(a.levels.length, 6, `animals.json: ${a.id} has six level names`);
+  for (const side of ['light', 'dark']) for (const role of 'KQRBNP') eq(existsSync(join(root, `public/piece-sets/animals/${a.id}/${side}/${role}.png`)), true, `${a.id}/${side}/${role}.png exists`);
+}
+// Every season has its board palette.
+const boardCss = readFileSync(join(root, 'src/styles/board.css'), 'utf8');
+for (const s of table) eq(new RegExp(`html\\.skm-board-${s.id} \\.cg-wrap \\{\\s*--board-light: #[0-9a-f]{6};\\s*--board-dark: #[0-9a-f]{6};`).test(boardCss), true, `board.css has a palette for ${s.id}`);
 
 if (failures > 0) {
   console.error(`${failures} of ${count} season checks failed`);

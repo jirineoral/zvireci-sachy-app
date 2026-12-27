@@ -19,9 +19,10 @@ async function ready(page, url) {
 const cases = [
   { name: '1-masopust-in-season-test-date', date: '2026-10-15', query: '?datum=2027-02-05', viewport: 'desktop' },
   { name: '2-masopust-mobile', date: '2026-10-15', query: '?datum=2027-02-05', viewport: 'mobile' },
-  { name: '3-out-of-season-2027-03-15', date: '2027-03-15', query: '', viewport: 'desktop' },
+  { name: '3-out-of-season-2027-04-10', date: '2027-04-10', query: '', viewport: 'desktop' },
   { name: '4-christmas-in-season-2026-12-15', date: '2026-12-15', query: '', viewport: 'desktop' },
   { name: '5-masopust-real-date-2027-02-05', date: '2027-02-05', query: '', viewport: 'desktop' },
+  { name: '10-velikonoce-mobile', date: '2026-10-15', query: '?datum=2027-03-15', viewport: 'mobile' },
 ];
 for (const c of cases) {
   const { page, context, errors } = await newPage(browser, c.viewport, { date: c.date, local: { 'skm.color': 'w' } });

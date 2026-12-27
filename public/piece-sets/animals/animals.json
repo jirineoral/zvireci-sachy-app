@@ -83,6 +83,21 @@
       "season": { "from": "02-30", "to": "02-30" }, "seasonId": "masopust" },
     { "id": "sasci", "name": "šašci", "za": "šašky", "sound": "Hopsa!", "hurt": "Hop…",
       "levels": ["Rolnička", "Čepice s rolničkou", "Šašek", "Kejklíř", "Dvorní šašek", "Šaškovský král"],
-      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "masopust" }
+      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "masopust" },
+    { "id": "kraslice", "name": "kraslice", "za": "kraslice", "sound": "Ťuk!", "hurt": "Křup…",
+      "levels": ["Vajíčko", "Uvařené vajíčko", "Obarvené vajíčko", "Kraslice", "Malovaná kraslice", "Kraslicový král"],
+      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "velikonoce", "placeholder": true },
+    { "id": "zajicci", "name": "zajíčci", "za": "zajíčky", "sound": "Hop!", "hurt": "Dup…",
+      "levels": ["Ouško", "Zajíček", "Ušák", "Zajíc", "Velikonoční zajíc", "Zaječí král"],
+      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "velikonoce", "placeholder": true },
+    { "id": "kuratka", "name": "kuřátka", "za": "kuřátka", "sound": "Píp!", "hurt": "Pí…",
+      "levels": ["Skořápka", "Vyklubané kuřátko", "Kuřátko", "Zvědavé kuřátko", "Kuřátko s mašlí", "Kuřecí král"],
+      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "velikonoce", "placeholder": true },
+    { "id": "beranci", "name": "beránci", "za": "beránky", "sound": "Bé!", "hurt": "Bééé…",
+      "levels": ["Mouka", "Těsto", "Beránek ve formě", "Upečený beránek", "Pocukrovaný beránek", "Beránčí král"],
+      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "velikonoce", "placeholder": true },
+    { "id": "pomlazky", "name": "pomlázky", "za": "pomlázky", "sound": "Šust!", "hurt": "Šust…",
+      "levels": ["Proutek", "Vrbový proutek", "Pletený proutek", "Pomlázka", "Pomlázka s mašlemi", "Pomlázkový král"],
+      "season": { "from": "02-30", "to": "02-30" }, "seasonId": "velikonoce", "placeholder": true }
   ]
 }

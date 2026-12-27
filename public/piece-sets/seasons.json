@@ -5,6 +5,10 @@
     { "id": "masopust", "name": "Masopust", "emoji": "🎭", "from": "ashwed-15", "to": "ashwed-1",
       "greetings": ["Dneska se šachuje i v průvodu!", "Masopust nás volá: kdo dnes přijde na koblihu?", "Průvod maškar táhne vsí. Hrajeme!"],
       "note": "Masopustní průvod prošel naší hrou. Zahraj si za koblížky, medvědy, kominíky, kobyly nebo šašky.",
+      "confetti": true },
+    { "id": "velikonoce", "name": "Velikonoce", "emoji": "🐣", "from": "easter-28", "to": "easter+1",
+      "greetings": ["Kdo dnes najde nejkrásnější kraslici?", "Zajíček schoval vajíčka do trávy. Hrajeme!", "Jaro je tady a s ním i nová partie!"],
+      "note": "Zahrada se zazelenala. Zahraj si za kraslice, zajíčky, kuřátka, beránky nebo pomlázky.",
       "confetti": true }
   ]
 }

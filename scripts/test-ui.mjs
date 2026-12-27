@@ -735,7 +735,7 @@ test('season Masopust: the real date opens it without an override; ?sezona= forc
   assert(await htmlHas(forced.page, 'skm-board-masopust'), '?sezona=masopust did not open Masopust');
   assert((await forced.page.textContent('.season-test-strip')).includes('TESTOVACÍ SEZÓNA masopust'), 'season strip missing');
   const off = await newPage(browser, 'desktop', { date: '2026-12-15' });
-  await load(off.page, `${url}?datum=2027-03-15`);
+  await load(off.page, `${url}?datum=2027-04-10`);
   assert(!(await visible(off.page, '.season-setting')), 'Christmas switch shown on a test date out of season');
   const errs = real.errors.concat(forced.errors, off.errors);
   assert(errs.length === 0, `page errors: ${errs.join(' | ')}`);
@@ -755,6 +755,28 @@ test('season Masopust: opens on 26 Jan and is gone on 10 Feb 2027, on the real d
       const players = await optionValues(p.page, 'select.animal');
       assert(MASOPUST_IDS.every((id) => players.includes(id) === open), `${day} (${how}): characters offered: ${players}`);
       assert(p.errors.length === 0, `${day} (${how}): page errors: ${p.errors.join(' | ')}`);
+      await p.context.close();
+    }
+  }
+});
+
+const EASTER_IDS = ['kraslice', 'zajicci', 'kuratka', 'beranci', 'pomlazky'];
+
+test('season Velikonoce: complete under ?datum=; with stand-in art the real date shows ordinary content only', async ({ browser, url }) => {
+  const drawn = !(await (await fetch(`${url}piece-sets/animals/animals.json`)).json()).animals.some((a) => a.seasonId === 'velikonoce' && a.placeholder);
+  for (const [day, open] of [['2027-02-27', false], ['2027-02-28', true], ['2027-03-29', true], ['2027-03-30', false]]) {
+    const tested = await newPage(browser, 'mobile', { date: '2026-12-27', local: { 'skm.color': 'w' } });
+    await load(tested.page, `${url}?datum=${day}`);
+    assert((await htmlHas(tested.page, 'skm-board-velikonoce')) === open, `?datum=${day}: Easter board should be ${open ? 'on' : 'off'}`);
+    const players = (await optionValues(tested.page, 'select.animal')).filter((v) => v !== 'random');
+    assert(open ? players.join() === EASTER_IDS.join() : !players.some((id) => EASTER_IDS.includes(id)), `?datum=${day}: characters ${players}`);
+    if (open) assert((await tested.page.textContent('.season-setting')).includes('Velikonoce'), 'switch is not named Velikonoce');
+    const real = await newPage(browser, 'mobile', { date: day });
+    await load(real.page, url);
+    assert((await htmlHas(real.page, 'skm-board-velikonoce')) === (open && drawn), `${day}: Easter on the public build while its art is a stand-in`);
+    assert((await optionValues(real.page, 'select.animal')).some((id) => EASTER_IDS.includes(id)) === (open && drawn), `${day}: stand-in characters offered on the public build`);
+    for (const p of [tested, real]) {
+      assert(p.errors.length === 0, `${day}: page errors: ${p.errors.join(' | ')}`);
       await p.context.close();
     }
   }

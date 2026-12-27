@@ -142,3 +142,40 @@ html.skm-board-masopust .cg-wrap piece.black {
 html.skm-board-masopust .cg-wrap piece.white {
   filter: drop-shadow(0 0 1px rgba(60, 30, 70, 0.7));
 }
+
+/*
+ * Easter board (season "velikonoce"): primrose light squares, fresh grass dark squares (yellower and
+ * lighter than the Christmas fir green). Move dots deep plum, selection and last move spring pink.
+ */
+html.skm-board-velikonoce .cg-wrap {
+  --board-light: #fdf4cd;
+  --board-dark: #8dbb63;
+}
+html.skm-board-velikonoce cg-board square.move-dest {
+  background: radial-gradient(rgba(70, 20, 60, 0.7) 22%, #0000 0, #0000 0);
+}
+html.skm-board-velikonoce cg-board square.move-dest.oc,
+html.skm-board-velikonoce cg-board square.oc.move-dest {
+  background: radial-gradient(transparent 0%, transparent 78%, rgba(70, 20, 60, 0.7) 78%);
+}
+html.skm-board-velikonoce cg-board square.selected {
+  background-color: rgba(235, 100, 150, 0.55);
+}
+html.skm-board-velikonoce cg-board square.last-move {
+  background-color: rgba(235, 100, 150, 0.42);
+}
+html.skm-board-velikonoce cg-board square.check {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 40, 40, 1) 0%,
+    rgba(200, 0, 0, 1) 35%,
+    rgba(120, 0, 0, 0.85) 70%,
+    rgba(120, 0, 0, 0) 100%
+  );
+}
+html.skm-board-velikonoce .cg-wrap piece.black {
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.75)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.5));
+}
+html.skm-board-velikonoce .cg-wrap piece.white {
+  filter: drop-shadow(0 0 1px rgba(40, 50, 20, 0.7));
+}

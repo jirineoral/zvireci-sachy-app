@@ -19,10 +19,16 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "public" / "piece-sets" / "animals"
 
-# id -> (initial, accent colour). Empty: the Masopust characters (koblizci, medvedi, kominici,
-# kobyly, sasci) got their real sheets on 2026-11-26. A character that has a sheet in
+# id -> (initial, accent colour). The Easter characters wait for their sheets (docs/sezona-velikonoce.md).
+# A character that has a sheet in
 # assets/source/animals/ is never overwritten (see main()).
-PLACEHOLDERS: dict[str, tuple[str, tuple[int, int, int]]] = {}
+PLACEHOLDERS: dict[str, tuple[str, tuple[int, int, int]]] = {
+    "kraslice": ("Kr", (200, 60, 70)),
+    "zajicci": ("Za", (150, 110, 80)),
+    "kuratka": ("Ku", (225, 170, 30)),
+    "beranci": ("Be", (170, 120, 70)),
+    "pomlazky": ("Po", (120, 80, 170)),
+}
 ROLES = {"K": "K", "Q": "D", "R": "V", "B": "S", "N": "J", "P": "P"}  # Czech letters: král, dáma, věž, střelec, jezdec, pěšec
 SIZE = 256
 # Relative medallion size, king largest, pawn smallest (reads like the real busts).

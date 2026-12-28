@@ -1120,3 +1120,32 @@ change, nothing sent anywhere.
   values and writes only to this tab's `sessionStorage` (`skm.test:*`), and finished games are not written to
   IndexedDB. A crafted link can only show another season's look, with a red strip saying so.
 - **Published files.** Stand-in art is never offered on the public build without an override.
+
+### 2026-12-28 — follow-up to the audit of 2026-10-24 (branch `audit-1228`)
+
+The audit (security, licences, protection of the work; 2026-10-24) is kept outside this public
+repository, in the owner's private notes:
+`jirineoral/brain` › `areas/A - Content & Community/zvireci-sachy-audit-2026-10/`.
+Dependencies, third-party notices, footer labels, `LICENSE-ARTWORK.md` and `soukromi.html` were
+done on 2026-11-12 (`bf75b99`, `c18f956`). This entry covers the rest.
+
+- **CI** (`.github/workflows/ci.yml`): pull requests and manual runs only, `permissions: contents:
+  read`, actions pinned to commit SHAs, no secrets, no deploy. `npm ci`, `npm audit` (app and
+  relay), build, lesson, season, saved-game and UI tests, relay typecheck.
+- **Dependabot** (`.github/dependabot.yml`): monthly grouped updates for both npm projects,
+  `scripts/requirements.txt` and the actions.
+- **Relay dev dependencies:** `npm audit` reported 3 high findings (`ws` through `miniflare` and
+  `wrangler`; development tooling, not the deployed Worker code); the lockfile was updated, 0 left.
+  The Worker was not redeployed.
+- **Provenance of the artwork:** `docs/PROMPTS.md`, only what Git proves (C2PA metadata, commits).
+- **Synthetic voice:** the social videos checked have music only, no speech (spectrograms and the
+  generator, not listened to). Rule for videos with a voice: `assets/social/README.md` and
+  `scripts/lesson-video/README.md`.
+- **Children's data in pictures for social networks:** images and videos under `assets/social/`
+  (this branch and the unmerged advent branch) and the uncommitted screenshots in the working copy
+  were viewed; no personal data of a real child found in them. Videos were checked on sampled
+  frames. Text files were not part of this check. Checklist added to `assets/social/README.md`.
+- **Friend game, `animal` field:** not present on `main` (neither the relay nor the client sends or
+  reads it), so there is nothing to validate here. It exists only on an unmerged work branch.
+  **Condition for merging it:** the client accepts only ids from the shipped character list and
+  ignores anything else; then `wrangler deploy`.

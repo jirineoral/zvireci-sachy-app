@@ -42,6 +42,25 @@ políčko líp. Král dostal žezlo kvůli rozlišitelnosti na 40 px. Zbylých s
 (fáze 6) je stejný prompt s jiným zvířetem, generovaný uživatelem; přesné znění per zvíře
 se nearchivovalo.
 
+## Původ obrázků: co dokládá Git (2026-12-28)
+
+Doklad jsou metadata C2PA uložená přímo v commitnutých PNG v `assets/source/` (generátor, model,
+čas podpisu) a zprávy commitů. Podpisy C2PA jsme kryptograficky neověřovali. Časy jsou UTC.
+Co tu není, je **nedoloženo** a nedomýšlíme to.
+
+| Obrázek | Soubor v `assets/source/` | Nástroj a model (C2PA) | Čas vygenerování (C2PA) | Do Gitu |
+|---|---|---|---|---|
+| Kůzlata a žabky, první celé figurky | `goats.png`, `frogs.png` | OpenAI Media Service API, `gpt-image` 2.0 | 2026-09-12 | `284ec44` (12. 9.) |
+| Kůzlata a žabky, busty (dnešní sada) | `animals/farm-busts.png`, `animals/farm-busts-inverse.png` | OpenAI Media Service API, `gpt-image` 2.0 | 2026-09-13 | první verze `51746d1` (12. 9.), dnešní listy `3b0f1e6` (13. 9.) |
+| Splash (bez textu; z něj `public/splash/splash.jpg`) | `splash_zviratka.png` | OpenAI Media Service API, `gpt-image` 2.0 | 2026-09-13 | `843166f` (13. 9.) |
+| Splash se zapečeným textem a prázdná šachovnice | `splash_screen.png`, `prazdna_sachovnice.png` | OpenAI Media Service API, `gpt-image` 2.0 | 2026-09-13 | `843166f` (13. 9.) |
+| Sova (učitelka; z ní `public/lessons/sova.webp`) | `sovi_trenerka.png` | ChatGPT, `gpt-image` (verze neuvedena) | 2026-09-26 22:25 | `ad84ae2` (27. 9.) |
+
+- Přesné znění promptu pro jednotlivé listy kůzlat, žabek, splashe a sovy: **nedoloženo**.
+- Účet a tarif, pod kterým obrázky vznikly: **nedoloženo**.
+- `public/splash/*.jpg` a `public/lessons/sova.webp` jsou převedené kopie, metadata C2PA v nich
+  nezůstávají; vazbu na zdrojový soubor dokládají `docs/phase-8-plan.md` a commit `ad84ae2`.
+
 ## Hudba ve videích na sítě (zjištěno 2026-10-25)
 
 Je hudba ve videích vlastní, nebo z licence? Je **vlastní,

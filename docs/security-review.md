@@ -1124,8 +1124,7 @@ change, nothing sent anywhere.
 ### 2026-12-28 — follow-up to the audit of 2026-10-24 (branch `audit-1228`)
 
 The audit (security, licences, protection of the work; 2026-10-24) is kept outside this public
-repository, in the owner's private notes:
-`jirineoral/brain` › `areas/A - Content & Community/zvireci-sachy-audit-2026-10/`.
+repository, in the owner's private notes.
 Dependencies, third-party notices, footer labels, `LICENSE-ARTWORK.md` and `soukromi.html` were
 done on 2026-11-12 (`bf75b99`, `c18f956`). This entry covers the rest.
 

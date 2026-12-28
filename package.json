@@ -23,13 +23,13 @@
     "test:offline": "node scripts/test-offline.mjs"
   },
   "dependencies": {
-    "@lichess-org/chessground": "10.1.1",
+    "@lichess-org/chessground": "10.5.0",
     "chess.js": "1.4.0",
-    "stockfish": "18.0.8"
+    "stockfish": "19.0.2"
   },
   "devDependencies": {
-    "playwright-core": "^1.63.0",
-    "typescript": "7.0.2",
-    "vite": "8.3.8"
+    "playwright-core": "^1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
   }
 }

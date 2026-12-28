@@ -19,6 +19,16 @@ Options: `--out DIR` (default `%TEMP%\zvirecisachy-lesson-videos`, or `LESSON_VI
 
 Never write the outputs into the repository. Nothing here uploads or publishes anything.
 
+## Publishing a lesson video
+
+The narration is a synthetic voice and the pictures are AI generated. Wherever a video from this
+pipeline is published with its own description (YouTube, social networks), the description ends with:
+
+> Hlas je počítačový. Obrázky vytvořené s pomocí AI.
+
+and the platform's AI label is on. See the checklist in
+[assets/social/README.md](../../assets/social/README.md).
+
 ## Prerequisites
 
 - Node 24 (the lesson data is TypeScript, imported through `scripts/ts-hooks.mjs`) and

@@ -1,0 +1,50 @@
+name: CI
+
+# Deliberately only on pull requests and by hand (no push, no schedule). Nothing is
+# deployed from here and the job holds no secrets.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Windows: the same platform the app is built and tested on; Edge is preinstalled.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install
+        run: npm ci
+      - name: npm audit (app)
+        run: npm audit
+      - name: Build
+        run: npm run build
+      - name: Lesson tests
+        run: npm run test:lessons
+      - name: Season tests
+        run: npm run test:seasons
+      - name: Saved-game tests
+        run: npm run test:saved-game
+      - name: UI tests
+        run: npm run test:ui
+      - name: Install (worker)
+        run: npm ci
+        working-directory: worker
+      - name: npm audit (worker)
+        run: npm audit
+        working-directory: worker
+      - name: Typecheck (worker)
+        run: npm run typecheck
+        working-directory: worker

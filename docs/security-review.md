@@ -1132,6 +1132,8 @@ done on 2026-11-12 (`bf75b99`, `c18f956`). This entry covers the rest.
 - **CI** (`.github/workflows/ci.yml`): pull requests and manual runs only, `permissions: contents:
   read`, actions pinned to commit SHAs, no secrets, no deploy. `npm ci`, `npm audit` (app and
   relay), build, lesson, season, saved-game and UI tests, relay typecheck.
+  State on 2026-12-28: GitHub Actions is disabled in the repository settings, so the workflow
+  has not run on GitHub yet; the same steps passed locally on Windows.
 - **Dependabot** (`.github/dependabot.yml`): monthly grouped updates for both npm projects,
   `scripts/requirements.txt` and the actions.
 - **Relay dev dependencies:** `npm audit` reported 3 high findings (`ws` through `miniflare` and

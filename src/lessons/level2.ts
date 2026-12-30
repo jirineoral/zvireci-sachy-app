@@ -1121,7 +1121,7 @@ export const LEVEL2: readonly Lesson[] = [
           { id: 'nic', label: 'Nic nehrozí' },
         ],
         correct: ['mat'],
-        explain: 'Ano! Dáma a střelec míří na f7. Hrozí Dxf7 a to je mat.',
+        explain: 'Dáma a střelec míří na f7. Hrozí Dxf7 a to je mat.',
         wrongExplain: {
           e5: 'Pěšec e5 dámu nenapadá. Podívej se, kam míří dáma a střelec.',
           nic: 'Pozor, hrozí! Podívej se, kam míří dáma a střelec.',
@@ -1197,7 +1197,7 @@ export const LEVEL2: readonly Lesson[] = [
           { id: 'a3', label: 'a3' },
         ],
         correct: ['jc3'],
-        explain: 'Ano! Jc3 vyvede další figurku a hlídá střed.',
+        explain: 'Jc3 vyvede další figurku a hlídá střed.',
         wrongDefault: 'Vyváděj figurky, které ještě stojí doma.',
       },
       {

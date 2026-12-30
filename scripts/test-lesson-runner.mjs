@@ -180,12 +180,12 @@ function allFeedback(lesson, i) {
   return [...seen];
 }
 
-test('composed messages: „Správně!“ is never doubled', () => {
+test('composed messages: praise is never doubled', () => {
   const doubled = [];
   for (const lesson of allLessons()) {
     lesson.steps.forEach((step, i) => {
       for (const text of allFeedback(lesson, i)) {
-        if (/^(Správně!|Tohle ne\.)\s*Správně/.test(text)) doubled.push(`${lesson.id}/${step.id}: ${text}`);
+        if (/^(Správně!|Tohle ne\.)\s*(Správně|Ano)/.test(text)) doubled.push(`${lesson.id}/${step.id}: ${text}`);
       }
     });
   }

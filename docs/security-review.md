@@ -1150,3 +1150,15 @@ done on 2026-11-12 (`bf75b99`, `c18f956`). This entry covers the rest.
   reads it), so there is nothing to validate here. It exists only on an unmerged work branch.
   **Condition for merging it:** the client accepts only ids from the shipped character list and
   ignores anything else; then `wrangler deploy`.
+
+### 2026-12-30 — Pillow GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940), Dependabot alert 73
+
+- **The advisory:** medium severity. `ImageMath` integer divide / modulo of `INT32_MIN` by `-1` crashes the
+  process (SIGFPE). Needs an `ImageMath` divide or modulo on pixels of an untrusted 32-bit (mode `I`) image.
+  Affected: Pillow `<= 13.0.0`. No patched version on 2026-12-30 (13.0.0 is the newest release on PyPI).
+- **Do our scripts hit it: no.** No Python file in the repository imports or calls `ImageMath` (searched).
+  Pillow is used only by developer scripts under `scripts/` (icons, piece extraction, placeholder art, lesson
+  videos, social images), run by hand on the project's own images. Neither the app nor the relay contains Python.
+- **Action:** pin stays at `pillow==13.0.0`, the alert stays open. Re-check when a release after 13.0.0 appears,
+  or before any script starts using `ImageMath` or processing images from strangers.
+- Same day: `zstandard` 0.25.0 -> 0.26.0 (needs Python 3.11 or newer; used only by `scripts/build-puzzles.py`).

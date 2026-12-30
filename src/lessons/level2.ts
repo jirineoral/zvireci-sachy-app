@@ -1161,7 +1161,7 @@ export const LEVEL2: readonly Lesson[] = [
           { id: 'ne', label: 'Ne' },
         ],
         correct: ['ne'],
-        explain: 'Správně, nesmí. Jeho král by pak byl v šachu.',
+        explain: 'Nesmí. Jeho král by pak byl v šachu.',
         wrongDefault: 'Kdyby jezdec uhnul, střelec by dával šach králi.',
       },
       {

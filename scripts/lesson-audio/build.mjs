@@ -45,6 +45,7 @@ import { fileURLToPath } from 'node:url';
 const { COURSE } = await import('../../src/lessons/course.ts');
 const { resolveText } = await import('../../src/lessons/text.ts');
 const { pronounce } = await import('../../src/lessons/pronounce.ts');
+const { createLessonRunner, needsPromotion, outOfMoves, testPraise, testCorrection } = await import('../../src/lessons/runner.ts');
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..', '..');
@@ -79,10 +80,12 @@ const REPORT_ONLY = flag('report-only');
 // ---- text extraction --------------------------------------------------------------------
 
 /**
- * Every static text a child can see on one step (dynamic, per-move explanations excluded).
+ * Every static text a child can see on one step (dynamic, per-move explanations excluded;
+ * level tests add those separately).
  * `isTest` (the lesson has a `test`): a `choose` step there never shows its plain `explain` or
  * `wrongExplain`/`wrongDefault` (runner.ts's `settleTest`, one attempt only) — it always shows
- * `Správně! ${explain}` or `Tohle ne. ${explain}`, so those are the composed strings to record.
+ * `testPraise(explain)` or `testCorrection(explain)`, so those are the composed strings to record.
+ * The wrong answers of the other test steps are composed too: see `testMistakeTexts`.
  */
 function stepTexts(step, isTest) {
   const texts = [step.text];
@@ -93,7 +96,7 @@ function stepTexts(step, isTest) {
     texts.push(step.success ?? COLLECT_DONE_DEFAULT);
   } else if (step.kind === 'choose') {
     if (isTest) {
-      texts.push(`Správně! ${step.explain}`, `Tohle ne. ${step.explain}`);
+      texts.push(testPraise(step.explain), testCorrection(step.explain));
     } else {
       texts.push(step.explain, step.wrongDefault);
       if (step.wrongExplain) texts.push(...Object.values(step.wrongExplain));
@@ -104,9 +107,37 @@ function stepTexts(step, isTest) {
   return texts;
 }
 
+/**
+ * What a level test says after a wrong `move` or `collect` answer: `testCorrection` of the
+ * reason, which is not only `wrongDefault` (also `wrong[uci]`, „Tady by ti … vzal …“, pat,
+ * the move limit …). So ask the runner itself: play every offered move once.
+ */
+function testMistakeTexts(lesson, index) {
+  const step = lesson.steps[index];
+  const runner = createLessonRunner(lesson, { animalId: ANIMAL }, index);
+  const texts = new Set();
+  if (step.kind === 'move') {
+    const offered = runner.view;
+    for (const [from, tos] of offered.movable.dests) {
+      for (const to of tos) {
+        for (const promotion of needsPromotion(offered, from, to) ? ['q', 'r', 'b', 'n'] : [undefined]) {
+          runner.goTo(index);
+          const { feedback } = runner.dispatch({ type: 'move', from, to, promotion });
+          if (feedback?.tone === 'bad') texts.add(feedback.text);
+        }
+      }
+    }
+  } else if (step.kind === 'collect' && step.maxMoves !== undefined) {
+    // The message depends on the limit only: one failing path is enough.
+    texts.add(testCorrection(outOfMoves(step.maxMoves)));
+  }
+  return [...texts];
+}
+
 function lessonTexts(lesson) {
   const isTest = lesson.test !== undefined;
   const texts = lesson.steps.flatMap((s) => stepTexts(s, isTest));
+  if (isTest) texts.push(...lesson.steps.flatMap((_, i) => testMistakeTexts(lesson, i)));
   texts.push(lesson.outro);
   if (lesson.test) texts.push(lesson.test.failOutro);
   return texts;

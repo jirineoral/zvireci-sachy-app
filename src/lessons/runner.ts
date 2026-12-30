@@ -200,6 +200,16 @@ interface StepState {
   mini: { awaiting: boolean; result: MiniResult | null } | null;
 }
 
+/** Level tests: the message after a right `choose` answer (also recorded by scripts/lesson-audio). */
+export function testPraise(explain: string): string {
+  return `Správně! ${explain}`;
+}
+
+/** Level tests: the message after a wrong answer. One attempt, so no „try again“. */
+export function testCorrection(why: string): string {
+  return `Tohle ne. ${why.replace(/ Zkus to znovu\.$/, '')}`.trim();
+}
+
 export function createLessonRunner(lesson: Lesson, ctx: TextContext, startStep = 0, options: RunnerOptions = {}): LessonRunner {
   let index = clamp(startStep, 0, lesson.steps.length - 1);
   let state: StepState = initStep(lesson.steps[index]);
@@ -291,7 +301,7 @@ export function createLessonRunner(lesson: Lesson, ctx: TextContext, startStep =
     if (!test || next === prev || step.kind === 'show') return next;
     if (next.phase === 'stepDone') {
       results.set(index, true);
-      return step.kind === 'choose' ? { ...next, feedback: { tone: 'good', text: `Správně! ${step.explain}` } } : next;
+      return step.kind === 'choose' ? { ...next, feedback: { tone: 'good', text: testPraise(step.explain) } } : next;
     }
     const wrongChoice = step.kind === 'choose' && next.feedback?.tone === 'bad';
     if (next.phase !== 'wrong' && !wrongChoice) return next; // e.g. a collect move on the way
@@ -299,12 +309,11 @@ export function createLessonRunner(lesson: Lesson, ctx: TextContext, startStep =
     if (step.kind === 'choose') {
       const choiceState = { ...next.choiceState };
       for (const c of step.correct) choiceState[c] = 'correct';
-      return { ...next, phase: 'stepDone', choiceState, feedback: { tone: 'bad', text: `Tohle ne. ${step.explain}` } };
+      return { ...next, phase: 'stepDone', choiceState, feedback: { tone: 'bad', text: testCorrection(step.explain) } };
     }
     const solution: Shape[] =
       step.kind === 'move' ? [{ from: step.accept[0].slice(0, 2) as Square, to: step.accept[0].slice(2, 4) as Square, brush: 'green' }] : [];
-    const why = (next.feedback?.text ?? '').replace(/ Zkus to znovu\.$/, ''); // one attempt: no „try again“
-    return { ...next, phase: 'stepDone', feedback: { tone: 'bad', text: `Tohle ne. ${why}`.trim() }, feedbackShapes: [...next.feedbackShapes, ...solution] };
+    return { ...next, phase: 'stepDone', feedback: { tone: 'bad', text: testCorrection(next.feedback?.text ?? '') }, feedbackShapes: [...next.feedbackShapes, ...solution] };
   };
 
   let view = build();
@@ -542,10 +551,15 @@ function onCollect(step: CollectStep, state: StepState, from: Square, to: Square
       lastMove: [at, to],
       stars,
       movesUsed,
-      feedback: { tone: 'bad', text: `Došly ti tahy. Jde to na ${step.maxMoves} ${movesWord(step.maxMoves)}. Zkus to znovu.` },
+      feedback: { tone: 'bad', text: outOfMoves(step.maxMoves) },
     };
   }
   return { ...state, fen, lastMove: [at, to], stars, movesUsed, feedback: null };
+}
+
+/** Collect steps: the message after the move limit (also recorded by scripts/lesson-audio). */
+export function outOfMoves(maxMoves: number): string {
+  return `Došly ti tahy. Jde to na ${maxMoves} ${movesWord(maxMoves)}. Zkus to znovu.`;
 }
 
 export function movesWord(n: number): string {

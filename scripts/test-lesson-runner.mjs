@@ -136,6 +136,77 @@ for (const level of COURSE) {
   }
 }
 
+// 1b. Composed messages: a level test prefixes „Správně! “ / „Tohle ne. “, so no text may
+// bring its own „Správně“, and every message a test can show needs a recorded clip.
+const { pronounce } = await import('../src/lessons/pronounce.ts');
+const { readFileSync } = await import('node:fs');
+const clips = JSON.parse(readFileSync(new URL('../src/lessons/audio-manifest.json', import.meta.url), 'utf8')).entries;
+
+/** Every feedback the runner can show on step `i`: all options, all offered moves, a failed collect. */
+function allFeedback(lesson, i) {
+  const step = lesson.steps[i];
+  const r = createLessonRunner(lesson, { animalId: 'kuzlata' }, i);
+  const seen = new Set();
+  const see = (v) => v.feedback && seen.add(v.feedback.text);
+  if (step.kind === 'choose') {
+    for (const o of step.options) {
+      r.goTo(i);
+      see(r.dispatch(o.square ? { type: 'square', square: o.square } : { type: 'choose', id: o.id }));
+    }
+  } else if (step.kind === 'move') {
+    for (const [from, tos] of r.view.movable.dests) {
+      for (const to of tos) {
+        for (const promotion of needsPromotion(r.view, from, to) ? ['q', 'r', 'b', 'n'] : [undefined]) {
+          r.goTo(i);
+          see(r.dispatch({ type: 'move', from, to, promotion }));
+          r.goTo(i);
+        }
+      }
+    }
+  } else if (step.kind === 'collect' && step.maxMoves !== undefined) {
+    const walk = (path) => {
+      r.goTo(i);
+      let v = r.view;
+      for (const [from, to] of path) v = r.dispatch({ type: 'move', from, to });
+      if (v.phase !== 'task') {
+        see(v);
+        return v.feedback.tone === 'bad';
+      }
+      const from = path.length ? path.at(-1)[1] : step.piece;
+      return v.movable.dests.get(from).some((to) => walk([...path, [from, to]]));
+    };
+    assert.ok(walk([]), `${step.id}: the move limit cannot be exceeded`);
+  }
+  return [...seen];
+}
+
+test('composed messages: „Správně!“ is never doubled', () => {
+  const doubled = [];
+  for (const lesson of allLessons()) {
+    lesson.steps.forEach((step, i) => {
+      for (const text of allFeedback(lesson, i)) {
+        if (/^(Správně!|Tohle ne\.)\s*Správně/.test(text)) doubled.push(`${lesson.id}/${step.id}: ${text}`);
+      }
+    });
+  }
+  assert.equal(doubled.length, 0, `${doubled.length} doubled messages:\n${doubled.join('\n')}`);
+});
+
+test('composed messages: every message of a level test has a clip', () => {
+  const silent = new Set();
+  let checked = 0;
+  for (const lesson of allLessons().filter((l) => l.test)) {
+    lesson.steps.forEach((step, i) => {
+      for (const text of allFeedback(lesson, i)) {
+        checked++;
+        if (!clips[pronounce(text)]) silent.add(`${lesson.id}/${step.id}: ${text}`);
+      }
+    });
+  }
+  assert.ok(checked > 0);
+  assert.equal(silent.size, 0, `${silent.size} of ${checked} messages without a clip:\n${[...silent].join('\n')}`);
+});
+
 // 2. Wrong answers and their explanations.
 const wrongMove = (lessonId, stepId, from, to) => {
   const lesson = byId(lessonId);

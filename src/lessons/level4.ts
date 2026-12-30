@@ -1038,7 +1038,7 @@ export const LEVEL4: readonly Lesson[] = [
           { id: 'ne', label: 'Ne' },
         ],
         correct: ['ne'],
-        explain: 'Správně. Jezdec stojí na e2, ne na f3. Na pole g5 se nedostane.',
+        explain: 'Jezdec stojí na e2, ne na f3. Na pole g5 se nedostane.',
         wrongDefault: 'Jezdec stojí na e2, ne na f3. Šach z g5 nepřijde a oběť se nevyplatí.',
       },
       {

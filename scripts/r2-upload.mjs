@@ -47,7 +47,9 @@ if (files.length === 0) {
 
 async function alreadyThere(key) {
   try {
-    const res = await fetch(`${PUBLIC_BASE}/${key}`, { method: 'HEAD' });
+    // A query of its own: a 404 for the plain URL would stay in the CDN for up to 4 hours,
+    // so a freshly uploaded clip would keep failing on the site.
+    const res = await fetch(`${PUBLIC_BASE}/${key}?check=${Date.now()}`, { method: 'HEAD' });
     return res.ok;
   } catch {
     return false; // network hiccup or the domain isn't answering yet: treat as "not there", upload it

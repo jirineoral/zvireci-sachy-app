@@ -1,3 +1,50 @@
+# Dependency updates 2026-12-30 (branch `deps-1230`, Dependabot PRs 8, 9, 10)
+
+| Group | Versions | Result |
+|---|---|---|
+| scripts | zstandard 0.25.0 → 0.26.0 | taken |
+| relay (`worker/`) | typescript 5.9.3 → 7.1.2, @cloudflare/workers-types 5.20261217.1 → 5.20261223.1 | taken |
+| app | chessground 10.1.1 → 10.5.0, vite 8.3.8 → 8.4.6, playwright-core 1.63.0 → 1.66.1, typescript 7.0.2 → 7.1.2 | vite, typescript, playwright-core taken; **chessground stays 10.1.1** |
+| app | stockfish 18.0.8 → 19.0.2 | **not taken, 18 stays** |
+
+**chessground 10.5.0:** `svgContainer` in `dist/wrap.js` sets `style="color-scheme:light only"` on the SVG
+layers; our CSP (`style-src 'self'`) blocks it and logs console errors (28 UI smoke tests failed). The
+attribute is absent in 10.2.0 and present from 10.3.0 (checked 10.2.0, 10.3.0, 10.4.2, 10.5.0). Not fixed by
+loosening the CSP. Next Dependabot round: check again.
+
+## Stockfish 18 → 19, before and after (lite single-threaded build)
+
+| | 18.0.8 (stays) | 19.0.2 |
+|---|---|---|
+| `.wasm` raw / gzip | 7,295,411 / 5,614,832 B | 1,845,971 / 1,194,737 B |
+| `.js` raw / gzip | 21,429 / 8,250 B | 28,360 / 11,439 B |
+| first move, cold, localhost (headless Edge, median of 7) | 454 ms | 290 ms |
+| first move, cold, 4 Mbit/s (median of 3) | 11.6 s | 2.7 s |
+| level 1: centipawn loss / blunders ≥200 cp | 92 / 12.3 % | 74 / 9.5 % |
+| level 2 | 65 / 5.8 % | 50 / 5.0 % |
+| level 3 | 75 / 9.0 % | 67 / 8.0 % |
+| level 4 | 65 / 6.5 % | 61 / 7.3 % |
+| level 5 | 57 / 4.3 % | 54 / 4.8 % |
+| level 6 | 50 / 4.0 % | 41 / 1.8 % |
+| level 7 (120 positions) | 21 / 0 % | 17 / 0 % |
+| licence | GPL-3.0, net by linrock | GPL-3.0 (`Copying.txt` identical), other net (sscg13) |
+
+Score of 19 against 18 at the same level settings (wins + ½ draws): level 1 **70.6 %**, level 2 **62.9 %**
+(400 games each), 3: 52.5 %, 4: 59.1 % (400), 5: 58.3 %, 6: 59.5 % (200). Level 7 head-to-head not measured
+(the run hit its 15-minute limit).
+
+**Decision: keep 18.** 19 is smaller and starts faster, but with the same `src/difficulty.ts` settings it
+plays clearly stronger, most on the two easiest levels that the youngest children use. Licence is not a reason.
+Revisit only together with a re-tuning of levels 1 and 2.
+
+Method: positions / openings from seeded random-and-greedy play, quality judged by the full single-threaded
+Stockfish 18 at depth 11, the app's level table and top-N choice re-implemented in a throwaway Node script
+(not committed). A crude beginner model loses about 95–100 % of games to both engines at every level, so it
+does not discriminate. Not measured: real phones, Safari, children playing.
+
+---
+
+
 # Progress — batch 2026-09-28 (owner: "1, 2, 3, 4 pojďme") — DONE
 
 All four items merged to main and deployed to production 2026-09-28 (~21:45):

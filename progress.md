@@ -10,7 +10,8 @@
 **chessground 10.5.0:** `svgContainer` in `dist/wrap.js` sets `style="color-scheme:light only"` on the SVG
 layers; our CSP (`style-src 'self'`) blocks it and logs console errors (28 UI smoke tests failed). The
 attribute is absent in 10.2.0 and present from 10.3.0 (checked 10.2.0, 10.3.0, 10.4.2, 10.5.0). Not fixed by
-loosening the CSP. Next Dependabot round: check again.
+loosening the CSP. 10.2.0 would pass the CSP but was not tested; nothing in it is needed. Next Dependabot
+round: check again.
 
 ## Stockfish 18 → 19, before and after (lite single-threaded build)
 
@@ -34,13 +35,15 @@ Score of 19 against 18 at the same level settings (wins + ½ draws): level 1 **7
 (the run hit its 15-minute limit).
 
 **Decision: keep 18.** 19 is smaller and starts faster, but with the same `src/difficulty.ts` settings it
-plays clearly stronger, most on the two easiest levels that the youngest children use. Licence is not a reason.
+plays clearly stronger on level 1, the one the youngest children use (level 2 also gains, within noise of 4 and 6). Licence is not a reason.
 Revisit only together with a re-tuning of levels 1 and 2.
 
 Method: positions / openings from seeded random-and-greedy play, quality judged by the full single-threaded
 Stockfish 18 at depth 11, the app's level table and top-N choice re-implemented in a throwaway Node script
-(not committed). A crude beginner model loses about 95–100 % of games to both engines at every level, so it
-does not discriminate. Not measured: real phones, Safari, children playing.
+(not committed). A crude beginner model loses about 94–100 % of games to both engines at every level, so it
+does not discriminate (on levels 1 and 2 it even lost slightly less to 19: 190 and 188 of 200 against 196 and
+194). The extra strength is therefore shown only between the engines and in move quality, not against a weak
+player. An independent re-run with a better random generator gave 71.1 % and 63.7 % for levels 1 and 2. Not measured: real phones, Safari, children playing.
 
 ---
 

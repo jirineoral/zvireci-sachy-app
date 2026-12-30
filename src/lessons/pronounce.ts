@@ -9,6 +9,7 @@
  *   "Jf3"   -> "jezdec na ef tři"   (Czech SAN: K D V S J)
  *   "Dxh7+" -> "dáma bere há sedm"
  *   "exd5"  -> "é bere dé pět"
+ *   "d7+"   -> "dé sedm" (check sign of a pawn move dropped, as with piece moves)
  *   "c8D"   -> "cé osm v dámu"      (promotion)
  *   "23.Se7"-> "střelec na é sedm"  (move numbers dropped)
  *   "O-O" / "O-O-O" -> "krátká rošáda" / "dlouhá rošáda" ("nula nula" where the text explains notation)
@@ -55,8 +56,10 @@ export function pronounce(text: string): string {
   t = t.replace(re(`${B}([a-h])x([a-h][1-8])([DVSJ])?[+#]?${E}`), (_m, f: string, sq: string, pr?: string) => `${LETTER[f]} bere ${square(sq)}${pr ? ` v ${PIECE_ACC[pr]}` : ''}`);
   // Promotion: c8D
   t = t.replace(re(`${B}([a-h][18])([DVSJ])[+#]?${E}`), (_m, sq: string, pr: string) => `${square(sq)} v ${PIECE_ACC[pr]}`);
-  // Squares
-  t = t.replace(re(`${B}([a-h][1-8])${E}`), (_m, sq: string) => square(sq));
+  // Squares, including pawn moves with a check sign ("d7+", read as "plus" otherwise)
+  t = t.replace(re(`${B}([a-h][1-8])(?![${W}])[+#]?`), (_m, sq: string) => square(sq));
+  // The a-file pawn: a lone "a" is read as the conjunction (b to h are read as letters anyway)
+  t = t.replace(/([Pp]ěš(?:ec|ce)) a (?=má klíčová|jsou )/g, '$1 á ');
   // "e-sloupec"
   t = t.replace(re(`${B}([a-h])-(sloup)`), (_m, f: string, w: string) => `${LETTER[f]} ${w}`);
   // Lone file letters after words that name a file ("sloupec d", "od a do h", "sloupci c ani e").
@@ -66,6 +69,8 @@ export function pronounce(text: string): string {
   );
   // "od 1 do 8" -> "od jedné do osmi"
   t = t.replace(/\bod ([1-8]) do ([1-8])\b/g, (_m, a: string, b: string) => `od ${GEN[a]} do ${GEN[b]}`);
+  // "v úrovni 4. Pak" would be read as an ordinal ("čtvrtá")
+  t = t.replace(/(úrovni) ([1-8])(?=\.)/g, (_m, w: string, n: string) => `${w} ${DIGIT[n]}`);
   // "Mat 3. tahem"
   t = t.replace(/(\d)\.\s+tahem/g, (m, n: string) => ORDINAL_INS[n] ? `${ORDINAL_INS[n]} tahem` : m);
   // Roman numeral at the end of a title: "Matové obrazce II."

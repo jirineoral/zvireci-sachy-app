@@ -293,9 +293,10 @@ export function buildLessonPanel(deps: LessonPanelDeps): LessonPanel {
 
   const dispatch = (event: LessonInput): void => {
     if (!runner || busy) return;
-    if (event.type !== 'reply') cancelReply();
     const before = runner.view;
     const after = runner.dispatch(event);
+    // Only a real change drops the pending reply: an ignored tap must not leave the opponent waiting.
+    if (after !== before) cancelReply();
     // A no-op click must not reset the board's selection; a refused move must snap back.
     if (after !== before || event.type === 'move') render(after);
   };

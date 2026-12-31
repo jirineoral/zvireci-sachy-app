@@ -948,7 +948,8 @@ export const LEVEL1: readonly Lesson[] = [
         kind: 'move',
         fen: 'k7/8/2p5/p2r4/1p6/4N3/8/1Q4K1 w - - 0 1',
         accept: ['e3d5'],
-        completeness: { kind: 'best' },
+        // White is winning anyway, so Stockfish 19 rates the second best move (Kf2) only 45 cp lower.
+        completeness: { kind: 'best', marginCp: 30 },
         text: 'Najdi výměnu, která se ti vyplatí.',
         success: 'Výborně! Za jezdce za 3 dostaneš věž za 5.',
         wrongDefault: 'Tahle výměna se nevyplatí. Hledej, kde dostaneš víc, než dáš.',

@@ -50,7 +50,10 @@ const errors = [];
 const warnings = [];
 const notes = [];
 let where = '';
-const err = (msg) => errors.push(`${where}: ${msg}`);
+const err = (msg) => {
+  errors.push(`${where}: ${msg}`);
+  console.error(`found ${where}: ${msg}`); // at once: the summary comes only at the end of a long run
+};
 const warn = (msg) => warnings.push(`${where}: ${msg}`);
 
 // ---------------------------------------------------------------------------- FEN
@@ -159,6 +162,9 @@ async function engineScores(fen, multipv, depth = 18) {
     engine.send('uci');
     await engine.until((l) => l === 'uciok');
   }
+  // Empty hash for every position: the result must not depend on what was searched before
+  // (order of the lessons, a run split into parts, a single lesson).
+  engine.send('ucinewgame');
   engine.send(`setoption name MultiPV value ${multipv}`);
   engine.send('isready');
   await engine.until((l) => l === 'readyok');
@@ -567,17 +573,24 @@ for (const level of COURSE) {
 }
 
 // `node scripts/check-lessons.mjs l4-` checks only the steps of lessons whose id starts with
-// the prefix (quick authoring runs; the full run is what counts).
-const only = process.argv[2];
+// the prefix (quick authoring runs; the full run is what counts). `--part 2/6` checks every
+// sixth step starting with the second: run all six side by side for the full check (every
+// engine search starts from an empty hash, so the parts find exactly what one run finds).
+const partAt = process.argv.indexOf('--part');
+const [part, parts] = partAt > 0 ? process.argv[partAt + 1].split('/').map(Number) : [1, 1];
+if (!(Number.isInteger(part) && Number.isInteger(parts) && part >= 1 && part <= parts)) throw new Error('--part must be K/N, 1 <= K <= N');
+const only = partAt === 2 ? undefined : process.argv[2];
+let stepIndex = 0;
 for (const level of COURSE) {
   for (const lesson of level.lessons) {
     if (only && !lesson.id.startsWith(only)) continue;
     const stepIds = new Set();
     for (const [i, step] of lesson.steps.entries()) {
       where = `${lesson.id} #${i + 1} ${step.id} (${step.kind})`;
-      stepCount++;
       if (stepIds.has(step.id)) err('duplicate step id');
       stepIds.add(step.id);
+      if (stepIndex++ % parts !== part - 1) continue;
+      stepCount++;
       for (const s of [...(step.shapes ?? []).flatMap((x) => [x.from, x.to].filter(Boolean)), ...(step.stars ?? [])]) if (!isSquare(s)) err(`bad square ${s}`);
       const b = safeBoard(step.fen);
       if (step.kind !== 'collect') for (const s of step.stars ?? []) if (b?.has(s)) err(`star ${s} on an occupied square`);
@@ -599,5 +612,5 @@ saveTablebaseCache();
 for (const n of notes) console.log(`  · ${n}`);
 for (const w of warnings) console.log(`WARN  ${w}`);
 for (const e of errors) console.log(`ERROR ${e}`);
-console.log(`check-lessons: ${lessonIds.size} lessons, ${stepCount} steps — ${errors.length} error(s), ${warnings.length} warning(s)`);
+console.log(`check-lessons${parts > 1 ? ` part ${part}/${parts}` : ''}: ${lessonIds.size} lessons, ${stepCount} steps — ${errors.length} error(s), ${warnings.length} warning(s)`);
 process.exit(errors.length ? 1 : 0);

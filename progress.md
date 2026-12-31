@@ -1,59 +1,52 @@
-# Stockfish 19 with re-tuned levels 2026-12-31 (branch `burner/stockfish19-1231`): NOT taken, 18 stays
+# Stockfish 18.0.8 → 19.0.2, levels re-tuned 2026-12-31 (branch `burner/stockfish19-1231`): TAKEN, not merged, not deployed
 
-**Reason: `check:lessons` fails with 19, and lesson solutions must not change.** The strength can be matched (below).
-The app source is unchanged; this branch adds only `scripts/match-engines.mjs`. The complete swap is commit
-`ec6effa` on this branch (engine, checksums, notices, levels), undone by the next commit.
+**First reply on a 4 Mbit/s link, start of the page to the engine's first move: 8.3 s instead of 22.6 s** (median of 6 / 3
+runs, headless Edge, throwaway server with one shared 4 Mbit/s link and gzip; engine 1.2 MB instead of 5.6 MB on the wire).
+The earlier 2.7 s / 11.6 s came from a different, milder method.
 
-- `l1-hodnota` `good-trade` (level 1, "find the trade that pays"): 19 rates Nxd5 +775 and Kf2 +730 at depth 18, inside
-  the required 50 cp gap; 18 sees +845 against +607. It is the first search of the check, so the result repeats exactly.
-  The full-size Stockfish 19 also sees less than 50 cp between the best and the next move (680 / 652): White is winning
-  anyway and 19 rates such positions closer together. The solution itself is right.
-- `l6-korespondujici-pole` `kb1` failed when the check ran in 8 parallel parts. From an empty hash 19 solves it (Kb1 +688,
-  others 0 at depth 24), so this depends on what was searched before: the checker does not clear the hash between positions.
-- Coverage: 6 of 8 parts of the engine-checked positions finished (about three quarters), these are their only two errors;
-  parts 5 and 6 and the unsplit run were stopped after 6:00, so more errors are possible.
-- Players would not notice either: the app compares moves with the stored solutions, the engine is used only in the check.
+## What stopped 19 in the first attempt, and the fix
 
-**To take 19 later (owner / next batch):** allow a smaller `marginCp` for `good-trade` in `src/lessons/level1.ts` and send
-`ucinewgame` before each position in `check-lessons.mjs`, then re-apply `ec6effa` and run `check:lessons`
-to the end (over 2 hours on a busy PC; it had not finished).
+- `good-trade` (level 1): White wins anyway and 19 rates the best and the second best move only 45 cp apart (775 / 730).
+  `marginCp` 50 → 30 for this step; solution and text unchanged.
+- `l6-korespondujici-pole` `kb1` failed only because the hash was not cleared. `check-lessons.mjs` sends `ucinewgame`
+  before each position now, so a position gives the same result alone, in a full run and in a part.
+- `check-lessons.mjs --part K/N` splits the check. All 6 parts: 570 steps (every step once), 0 errors, 0 warnings, 33 to 86 minutes side by side; the unsplit command was not run.
 
-## Strength: 19 can be matched to 18
+## Strength (`scripts/match-engines.mjs --set verify --skip 10000`: openings used neither for tuning nor in earlier runs)
 
-Score of 19 against 18 with the old numbers (wins + ½ draws, ± 95 %), openings not used for tuning:
+Score = wins + ½ draws, ± 95 %.
 
-| Level | old numbers (before) | games | new numbers (after) | games | setting old → new |
+| Level | setting | against the level below | games | against 18's same level (today) | games |
 |---|---|---|---|---|---|
-| 1 | 73.8 ± 1.7 % | 2000 | **50.0 ± 1.4 %** | 4000 | best 8 within 250 cp → best 10 within 310 cp |
-| 2 | 63.5 ± 1.8 % | 2000 | **45.9 ± 0.9 %** | 8000 | best 5 within 120 cp → best 6 within 170 cp |
-| 3 | 56.0 ± 2.1 % | 2000 | **52.1 ± 1.4 %** | 4000 | skill 0 depth 2 → skill 1 depth 1, MultiPV 5 |
-| 4 | 59.3 ± 2.8 % | 1000 | **47.3 ± 1.9 %** | 2000 | skill 1 depth 3 → skill 4 depth 1 |
-| 5 | 59.5 ± 2.7 % | 1000 | **51.6 ± 2.0 %** | 2000 | skill 3 depth 4 → 3 |
-| 6 | 58.5 ± 2.7 % | 1000 | **49.5 ± 1.9 %** | 2000 | skill 6 depth 6 → 5 |
+| 1 | best 10 within 310 cp | – | – | 49.4 ± 2.1 % | 2000 |
+| 2 | best 6 within 170 cp | 86.0 ± 1.8 % | 1000 | 44.9 ± 1.9 % | 2000 |
+| 3 | skill 1 depth 1 | **57.0 ± 1.3 %** | 4000 | **61.5 ± 2.0 %** | 2000 |
+| 4 | skill 4 depth 1 | **63.7 ± 1.3 %** | 4000 | 48.3 ± 1.9 % | 2000 |
+| 5 | skill 3 depth 3 | 83.9 ± 2.0 % | 1000 | 52.0 ± 2.0 % | 2000 |
+| 6 | skill 6 depth 5 | 85.0 ± 1.9 % | 1000 | 50.0 ± 1.9 % | 2000 |
 
-Each level against the one below, 19 with the new numbers: 2–1 86.3 %, **3–2 49.7 ± 1.4 % (4000 games)**, 4–3 70.4 %,
-5–4 83.7 %, 6–5 83.5 % (1000 each, ± 2.5 or less).
+- Level 3 did not beat level 2 before (44–47 % with 18). It is stronger than today on purpose; children on level 3 will notice.
+  Tuning openings: skill 1 gave 58.5 % over level 2 and lost to level 4 with 37.7 %; skill 2: 61.7 / 41.4 %; skill 3: 66.8 / 47.2 %.
+  Skill 1 is the smallest step up.
+- Level 7 keeps its numbers (skill 20, depth 14); its strength against 18 was not measured.
 
-- **Level 3 does not beat level 2; they are equal.** This is older than the engine change: with 18 level 3 *loses* to
-  level 2 (43.9 ± 3.5 %, 600 games, tuning openings; the review got 46.3 ± 4.4 % and, with its own script, 47.0 ± 4.6 %). Keeping both within 45–55 % of 18 leaves no room for a clear
-  step: even at the edges of that range level 3 scored only 50.5 ± 1.6 %. A real step needs a weaker level 2 or a
-  stronger level 3 than children play today, an owner decision.
-- **The first verification rejected level 3** (skill 0 depth 1: 55.2 ± 1.5 %, 4000 games). It was tuned again on the
-  tuning openings and verified on fresh ones. Level 2 kept its numbers: 45.1 ± 1.3 % in the first verification,
-  46.8 ± 1.3 % in the second (the table joins them). Levels 1, 4, 5, 6 passed the first time.
-- **Campaign** (interpolated between levels, code unchanged; 600–1000 games per point, tuning openings except where
-  noted; points 1.3–2.8 measured with nearly the final numbers): points 1.3–2.5 score 44–49 %; 2.76 only 24.5 % (18 had
-  a spike there, stronger than level 3); 3.06 56.5 % and **3.35 66.3 %** (verification openings), so that ninth opponent
-  is harder than before; 3.65 44.9 %, 4.53 52.5 %; 4.82–5.7 49–53 %.
-- **Move quality** (about 1300 positions per level, judged by the full Stockfish 18 at depth 11), centipawn loss new / old:
-  107/105, 85/78, 83/84, 76/75, 63/64, 46/46; blunders ≥ 200 cp 16.0/15.8, 11.6/10.1, 10.3/10.1, 9.6/8.9, 6.9/6.1, 3.2/2.7 %.
-- With move feedback on (off by default; its analysis shares the hash with the opponent; approximate, the script runs one of the app's two analyses): level 1 43.8 ± 3.8 %, level 2 35.5 ± 3.3 % (600 games each), so 19 would be easier than today there.
-- Reproduce: `scripts/match-engines.mjs` (header explains it). It reads the levels from `src/difficulty.ts`, so the "new numbers" column needs a checkout of `ec6effa` or `--try` per level (level 3 with `"multiPv":5`). Openings and top-N draws are seeded; the engine seeds its own
-  Skill Level choice by the clock, so levels 3–6 vary slightly between runs.
-- With the swap in place (before undoing it) `check:endgames` (81 positions), `test:lessons` 188, `test:seasons` 328,
-  `test:saved-game` 8, `test:ui` 34 + 5 and `test:offline` passed. An installed copy with 18 in its cache also moved to 19 through
-  the update banner, dropped the old engine files and played offline (throwaway script).
-- Not verified: real phones, Safari, children playing; first-move time was not measured again.
+**Campaign**, 18 opponents, each against the same opponent with 18 (1000 games, 8th and 9th 4000 on fresh openings, `--skip 20000`):
+
+| 2 | 3 | 4 | 5 | 6 | 7 | **8** | **9** | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 46.4 | 44.4 | 44.9 | 45.4 | 48.6 | 27.4 | **45.5 ± 1.5** | **52.5 ± 1.4** | 43.1 | 47.8 | 49.5 | 54.8 | 48.9 | 50.1 | 53.0 | 52.3 |
+
+- ± 2.1–3.0 for the others; opponents 1 and 18 are levels 1 and 6. The campaign has its own level 3 (`CAMPAIGN_LEVEL_3` in
+  `src/difficulty.ts`: skill 0, MultiPV 5), so the stronger level 3 does not reach it. The first try (skill 1) left the ninth at 59.5 ± 1.4 %.
+- The seventh is clearly easier than today: with 18 it was a spike, stronger than level 3. Left as it is.
+
+## Tests and what is not verified
+
+- `check:endgames` 81 positions, `test:lessons` 189, `test:seasons` 328, `test:saved-game` 8, `test:ui` 36 + 5, `test:offline` (after
+  `build:pages`): all passed. The move of an installed copy from 18 to 19 was tested in the first attempt, not repeated.
+- With move feedback on (off by default) levels 1 and 2 were easier than today in the first attempt (43.8 / 35.5 %, 600 games); not measured again.
+- Not verified: real phones, Safari, children playing, the live site. Skill Level is seeded by the clock, so levels 3–6 vary slightly between runs.
+- Reproduce: header of `scripts/match-engines.mjs`; `--old` needs stockfish@18.0.8 installed outside the repo.
 
 # Read-aloud clips for mini-game results 2026-12-31 (uploaded and deployed 2026-12-31, edd9d32, Pages 4f7508d; 502 live files match, no console errors)
 
@@ -109,7 +102,7 @@ Score of 19 against 18 at the same level settings (wins + ½ draws): level 1 **7
 
 **Decision: keep 18.** 19 is smaller and starts faster, but with the same `src/difficulty.ts` settings it
 plays clearly stronger on level 1, the one the youngest children use (level 2 also gains, within noise of 4 and 6). Licence is not a reason.
-Revisit only together with a re-tuning of levels 1 and 2 (done 2026-12-31, see the top of this file: 18 still stays).
+Replaced 2026-12-31: levels re-tuned and 19 taken, see the top of this file.
 
 Method: positions / openings from seeded random-and-greedy play, quality judged by the full single-threaded
 Stockfish 18 at depth 11, the app's level table and top-N choice re-implemented in a throwaway Node script

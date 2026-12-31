@@ -17,7 +17,7 @@
 //                                  `skm-cache-*`, so a deploy never leaves stale shell
 //                                  files behind.
 //      skm-engine-<ENGINE_VERSION> the Stockfish .wasm. Versioned by the engine files' own
-//                                  content, so an ordinary deploy does NOT force a 7 MB
+//                                  content, so an ordinary deploy does NOT force a
 //                                  re-download - only an engine upgrade does.
 //      skm-runtime                 piece sets/lessons/puzzles/sounds/splash images. Not
 //                                  versioned - it survives every deploy - and bounded by

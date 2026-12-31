@@ -61,7 +61,7 @@ function shouldPrecache(relPath) {
   if (relPath.startsWith('assets/') && (relPath.endsWith('.js') || relPath.endsWith('.css'))) return true;
   // The Stockfish *loader* is ~20 kB and needed before any search can start; the .wasm
   // next to it is several MB and is deliberately left to runtime caching (see below).
-  if (relPath === 'engine/stockfish-18-lite-single.js') return true;
+  if (relPath === 'engine/stockfish-19-lite-single.js') return true;
   return false;
 }
 

@@ -20,7 +20,9 @@
  *                     (--games = positions; the judge is the full build of --old, depth 11)
  *   --levels 1,2      default 1-6            --games 400     per level, rounded up to pairs
  *   --set tune|verify which openings         --procs 10      worker processes (at most 10)
+ *   --skip 0          leave out the first N openings of the set (for a second, fresh verification)
  *   --try '{"skillLevel":0,"depth":1,"topMoves":8,"topWindowCp":300}'  override the --new level
+ *                     (--mode ladder: level N+1; --try-lower overrides level N there)
  *   --feedback        also run the move-feedback analysis before every move (it shares the hash)
  *   --until HH:MM     start no new pair after this local time; the counts then say what is missing
  *   --json <file>     append one JSON line per result
@@ -254,7 +256,8 @@ async function main() {
       old: { type: 'string' }, new: { type: 'string' }, mode: { type: 'string', default: 'versions' },
       levels: { type: 'string', default: '1,2,3,4,5,6' }, games: { type: 'string', default: '400' },
       set: { type: 'string', default: 'tune' }, procs: { type: 'string', default: '10' },
-      try: { type: 'string' }, feedback: { type: 'boolean', default: false }, until: { type: 'string' }, json: { type: 'string' },
+      skip: { type: 'string', default: '0' },
+      try: { type: 'string' }, 'try-lower': { type: 'string' }, feedback: { type: 'boolean', default: false }, until: { type: 'string' }, json: { type: 'string' },
     },
   });
   if (!['tune', 'verify'].includes(opt.set)) throw new Error('--set must be tune or verify');
@@ -263,8 +266,8 @@ async function main() {
   const newDir = resolve(opt.new ?? own);
   const quality = opt.mode === 'quality';
   const pairs = quality ? Number(opt.games) : Math.ceil(Number(opt.games) / 2);
-  const tried = opt.try ? JSON.parse(opt.try) : {};
-  const newSettings = (level) => ({ ...CURRENT[level], ...(opt.try ? { multiPv: undefined } : {}), ...tried });
+  const override = (level, json) => (json ? { ...CURRENT[level], multiPv: undefined, ...JSON.parse(json) } : CURRENT[level]);
+  const newSettings = (level) => override(level, opt.try);
   const feedback = opt.feedback ? (await import('../src/feedback.ts')).ANALYSIS : null;
   if (opt.feedback && !feedback) throw new Error('src/feedback.ts exports no ANALYSIS limits');
 
@@ -276,7 +279,7 @@ async function main() {
     else if (opt.mode === 'campaign') {
       matches.push([{ ...now, label: `new x${level}`, settings: flatten(interpolateDifficulty(level)) }, { ...before, label: `old x${level}`, settings: baselineAt(level) }]);
     } else if (opt.mode === 'ladder') {
-      if (CURRENT[level + 1]) matches.push([{ label: `new L${level + 1}`, dir: newDir, settings: CURRENT[level + 1] }, { ...now, settings: CURRENT[level] }]);
+      if (CURRENT[level + 1]) matches.push([{ label: `new L${level + 1}`, dir: newDir, settings: newSettings(level + 1) }, { ...now, settings: override(level, opt['try-lower']) }]);
     } else if (opt.mode === 'cross') {
       const other = level < 6 ? level + 1 : level - 1;
       const rival = { label: `old L${other}`, dir: oldDir, settings: BASELINE_18[other] };
@@ -313,7 +316,7 @@ async function main() {
                   child.off('message', onMessage);
                   child.off('exit', onExit);
                   done();
-                } else child.send({ a, b, set: opt.set, index: next++, feedback, judgeDir: quality ? oldDir : null });
+                } else child.send({ a, b, set: opt.set, index: Number(opt.skip) + next++, feedback, judgeDir: quality ? oldDir : null });
               };
               const onMessage = (r) => {
                 if (r.scores) results.push(r.scores);
@@ -345,7 +348,7 @@ async function main() {
       const se = Math.sqrt(means.reduce((s, x) => s + (x - mean) ** 2, 0) / Math.max(1, n - 1) / n);
       const flat = results.flat();
       const row = {
-        mode: opt.mode, set: opt.set, feedback: opt.feedback, a: a.label, b: b.label, engines: names, settings: a.settings,
+        mode: opt.mode, set: opt.set, skip: Number(opt.skip), feedback: opt.feedback, a: a.label, b: b.label, engines: names, settings: a.settings, rival: b.settings,
         games: flat.length, missing: pairs * 2 - flat.length,
         w: flat.filter((x) => x === 1).length, d: flat.filter((x) => x === 0.5).length, l: flat.filter((x) => x === 0).length,
         score: +(mean * 100).toFixed(1), ci95: +(196 * se).toFixed(1), seconds: Math.round((Date.now() - startedAt) / 1000),

@@ -38,7 +38,7 @@ export interface Search {
 export interface AnalysisLimits {
   depth: number;
   movetimeMs: number;
-  /** 1-10: move feedback uses 2, the weak levels' "top N" choice up to 8. */
+  /** 1-10: move feedback uses 2, the weak levels' "top N" choice up to 10. */
   multiPv: number;
 }
 
@@ -114,7 +114,7 @@ export interface EngineCreateOptions {
   expectedWasmBytes: number;
 }
 
-// 90 s: a legitimate 7.3 MB load on slow 3G (while the intro images load too) must not
+// 90 s: a legitimate load of the engine on slow 3G (while the intro images load too) must not
 // disable a working engine; the clock starts only after the pre-check passed. The pre-check
 // covers the fast-fail cases (missing / wrong-size file); corruption with the right size
 // still falls through to this timeout — accepted (and `Zkusit znovu` recovers).

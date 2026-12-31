@@ -12,7 +12,7 @@
 //      > 7 pieces, goal win: first a 3-ply lookahead into the tablebase (a human move after
 //        which every reply leads, at once or after one more human move, to a <= 7-piece
 //        tablebase win) — exact, and prints every first move proven that way.
-//      > 7 pieces otherwise (or lookahead inconclusive): local Stockfish (node_modules/stockfish/bin/stockfish-19-lite-single.js)
+//      > 7 pieces otherwise (or lookahead inconclusive): local Stockfish (node_modules/stockfish/bin/stockfish-18-lite-single.js)
 //        at depth 20 — `goal: 'win'` needs a mate score or cp >= 400; `goal: 'draw'` needs
 //        |cp| <= 150 (matches the band already used for the shipped draw positions).
 //        Prints the centipawn/mate score (no DTM available without a tablebase).
@@ -107,7 +107,7 @@ async function checkWithTablebase(e) {
 
 let engine = null;
 function startEngine() {
-  const proc = spawn(process.execPath, [join(root, 'node_modules/stockfish/bin/stockfish-19-lite-single.js')], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const proc = spawn(process.execPath, [join(root, 'node_modules/stockfish/bin/stockfish-18-lite-single.js')], { stdio: ['pipe', 'pipe', 'inherit'] });
   let buffer = '';
   const waiters = [];
   proc.stdout.on('data', (chunk) => {

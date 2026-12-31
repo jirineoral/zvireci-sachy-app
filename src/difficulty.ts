@@ -6,15 +6,8 @@
  * piece is still saved when every alternative loses it — but varies its play and misses
  * the finer points. This replaced "a share of uniformly random legal moves" (Phase 4),
  * which read as oblivious rather than weak: quiet pawn pushes while a rook hangs (MVP
- * release, 2026-09-13, docs/phase-7-plan.md M5). This table is the single place to change
- * the numbers.
- *
- * Levels 1–6 belong to the engine version: they were set by matches so that Stockfish 19
- * plays about as strongly as Stockfish 18 did with the previous numbers (2026-12-31,
- * progress.md, scripts/match-engines.mjs). Repeat that when the engine changes. Skill Level
- * picks its weakened move after iteration `skillLevel + 1`, or at the depth cap when that
- * comes first: this is why level 4 (skill 4, depth 1) is weaker than level 5 (skill 3, depth 3).
- * On level 3 `multiPv` only widens the set Skill Level picks from (Stockfish uses at least 4).
+ * release, 2026-09-13, docs/phase-7-plan.md M5). The numbers are an estimate to be tuned
+ * by playing; this table is the single place to change them.
  */
 import { decimal } from './czech';
 import type { EngineOptions, SearchLimits } from './engine';
@@ -33,12 +26,12 @@ export interface Difficulty {
 }
 
 export const DIFFICULTIES: readonly Difficulty[] = [
-  { level: 1, label: '1 · Jikra', options: { skillLevel: 0, multiPv: 10 }, limits: { depth: 1, movetimeMs: 300 }, topMoves: 10, topWindowCp: 310 },
-  { level: 2, label: '2 · Pulec', options: { skillLevel: 0, multiPv: 6 }, limits: { depth: 1, movetimeMs: 300 }, topMoves: 6, topWindowCp: 170 },
-  { level: 3, label: '3 · Žabka', options: { skillLevel: 1, multiPv: 5 }, limits: { depth: 1, movetimeMs: 400 }, topMoves: 1, topWindowCp: 0 },
-  { level: 4, label: '4 · Skokan', options: { skillLevel: 4 }, limits: { depth: 1, movetimeMs: 500 }, topMoves: 1, topWindowCp: 0 },
-  { level: 5, label: '5 · Ropucha', options: { skillLevel: 3 }, limits: { depth: 3, movetimeMs: 700 }, topMoves: 1, topWindowCp: 0 },
-  { level: 6, label: '6 · Žabí král', options: { skillLevel: 6 }, limits: { depth: 5, movetimeMs: 1000 }, topMoves: 1, topWindowCp: 0 },
+  { level: 1, label: '1 · Jikra', options: { skillLevel: 0, multiPv: 8 }, limits: { depth: 1, movetimeMs: 300 }, topMoves: 8, topWindowCp: 250 },
+  { level: 2, label: '2 · Pulec', options: { skillLevel: 0, multiPv: 5 }, limits: { depth: 1, movetimeMs: 300 }, topMoves: 5, topWindowCp: 120 },
+  { level: 3, label: '3 · Žabka', options: { skillLevel: 0 }, limits: { depth: 2, movetimeMs: 400 }, topMoves: 1, topWindowCp: 0 },
+  { level: 4, label: '4 · Skokan', options: { skillLevel: 1 }, limits: { depth: 3, movetimeMs: 500 }, topMoves: 1, topWindowCp: 0 },
+  { level: 5, label: '5 · Ropucha', options: { skillLevel: 3 }, limits: { depth: 4, movetimeMs: 700 }, topMoves: 1, topWindowCp: 0 },
+  { level: 6, label: '6 · Žabí král', options: { skillLevel: 6 }, limits: { depth: 6, movetimeMs: 1000 }, topMoves: 1, topWindowCp: 0 },
   // Pilot feedback (P2): adults beat level 6 at once. Level 7 is the engine at full strength
   // for adults and strong juniors; the children's ladder 1–6 and the campaign (interpolated
   // over 1–6) are unchanged. The label is the same for every character.
@@ -63,8 +56,7 @@ export function isDifficultyLevel(value: number): value is DifficultyLevel {
 /**
  * A point on the ladder between two levels (campaign, Phase 11): `x` in [1, 6], the
  * numbers linearly interpolated between the neighbouring levels and rounded. `x = 3.5`
- * plays between "Žabka" and "Skokan"; whole numbers reproduce the table
- * (except level 3's `multiPv`: it is set here only where a move is drawn from the top lines).
+ * plays between "Žabka" and "Skokan"; whole numbers reproduce the table exactly.
  */
 export function interpolateDifficulty(x: number): Difficulty {
   const clamped = Math.min(CAMPAIGN_MAX_LEVEL, Math.max(1, Number.isFinite(x) ? x : DEFAULT_DIFFICULTY));

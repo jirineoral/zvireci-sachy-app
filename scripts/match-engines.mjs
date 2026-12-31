@@ -7,8 +7,8 @@
  * among the lines within `topWindowCp` of the best. Both engines run inside one node process
  * per worker; workers run at below-normal priority.
  *
- *   npm i --prefix <dir> --ignore-scripts stockfish@18.0.8      (any second version, outside the repo)
- *   node scripts/match-engines.mjs --old <dir>/node_modules/stockfish --set verify --games 800
+ *   npm i --prefix <dir> --ignore-scripts stockfish@19.0.2      (the other version, outside the repo)
+ *   node scripts/match-engines.mjs --new <dir>/node_modules/stockfish --set verify --games 800
  *
  *   --old / --new <package dir>   default for both: node_modules/stockfish of this repo
  *   --mode versions   level N of --new (src/difficulty.ts) against level N of --old (BASELINE_18)
@@ -48,7 +48,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const MAX_PLIES = 400;
 
-/** src/difficulty.ts as it was with Stockfish 18.0.8: the strength to reproduce. Do not edit. */
+/** src/difficulty.ts as tuned for Stockfish 18.0.8: the strength to reproduce. Do not edit. */
 const BASELINE_18 = {
   1: { skillLevel: 0, depth: 1, movetimeMs: 300, topMoves: 8, topWindowCp: 250 },
   2: { skillLevel: 0, depth: 1, movetimeMs: 300, topMoves: 5, topWindowCp: 120 },

@@ -125,7 +125,7 @@ function checkFullFen(fen) {
 
 let engine = null;
 function startEngine() {
-  const proc = spawn(process.execPath, [join(root, 'node_modules/stockfish/bin/stockfish-19-lite-single.js')], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const proc = spawn(process.execPath, [join(root, 'node_modules/stockfish/bin/stockfish-18-lite-single.js')], { stdio: ['pipe', 'pipe', 'inherit'] });
   let buffer = '';
   const waiters = [];
   proc.stdout.on('data', (chunk) => {

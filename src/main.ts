@@ -140,7 +140,7 @@ app.innerHTML = `
       <p class="feedback-line"><a class="feedback-link" href="#" target="_blank" rel="noopener">Napiš mi, co si o tom myslíš →</a> · <a href="soukromi.html">Soukromí</a> <span class="build"></span></p>
       <p class="social-line">Sleduj nás: <a href="https://www.facebook.com/zvirecisachy" target="_blank" rel="noopener">Facebook</a> · <a href="https://www.youtube.com/@zvirecisachy" target="_blank" rel="noopener">YouTube</a> · <a href="https://www.instagram.com/zvirecisachy/" target="_blank" rel="noopener">Instagram</a></p>
       © 2026 Jiří Neoral ·
-      engine <a href="https://github.com/official-stockfish/Stockfish">Stockfish</a> 19
+      engine <a href="https://github.com/official-stockfish/Stockfish">Stockfish</a> 18
       (<a href="https://github.com/nmrugg/stockfish.js">stockfish.js</a>, GPL-3.0 —
       <a href="engine/LICENSE-GPL-3.0.txt">licence</a>) ·
       deska <a href="https://github.com/lichess-org/chessground">chessground</a> ·
@@ -165,10 +165,10 @@ app.innerHTML = `
 // Old browsers without <dialog> support get an inline fallback instead of a throwing button.
 for (const dialog of app.querySelectorAll('dialog')) guardDialog(dialog);
 
-const ENGINE_WORKER_URL = `${import.meta.env.BASE_URL}engine/stockfish-19-lite-single.js`;
-// Byte size of stockfish-19-lite-single.wasm as shipped by stockfish@19.0.2. Used by the
+const ENGINE_WORKER_URL = `${import.meta.env.BASE_URL}engine/stockfish-18-lite-single.js`;
+// Byte size of stockfish-18-lite-single.wasm as shipped by stockfish@18.0.8. Used by the
 // engine's reachability pre-check (±5 %). UPDATE THIS when the engine version changes.
-const ENGINE_WASM_BYTES = 1_845_971;
+const ENGINE_WASM_BYTES = 7_295_411;
 // Read while the controller is constructed below — the keys must be initialised before
 // that (a `const` further down would still be in its temporal dead zone: the read throws,
 // the catch returns the default, and the stored setting is silently ignored).

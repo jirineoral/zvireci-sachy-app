@@ -15,7 +15,8 @@
 //     extracts every *static* text a child sees: the step's own text, and (as far as they are
 //     fixed strings, not the runner's dynamically composed explanations) success/explain text,
 //     `wrongDefault`, and the `wrong`/`wrongExplain` maps' values; plus the lesson's outro and
-//     a level test's `failOutro`.
+//     a level test's `failOutro`. What the runner composes after a wrong `move` or `collect`
+//     answer (lessons and tests alike) is collected by playing the moves through it.
 //  2. Resolves `{piece}` placeholders the same way the app and the video pipeline do
 //     (`resolveText`, default character "kuzlata") and normalises notation for speech
 //     (`pronounce`) — the exact string that is spoken. The app looks up the same normalised
@@ -81,11 +82,11 @@ const REPORT_ONLY = flag('report-only');
 
 /**
  * Every static text a child can see on one step (dynamic, per-move explanations excluded;
- * level tests add those separately).
+ * `mistakeTexts` adds those).
  * `isTest` (the lesson has a `test`): a `choose` step there never shows its plain `explain` or
  * `wrongExplain`/`wrongDefault` (runner.ts's `settleTest`, one attempt only) — it always shows
  * `testPraise(explain)` or `testCorrection(explain)`, so those are the composed strings to record.
- * The wrong answers of the other test steps are composed too: see `testMistakeTexts`.
+ * The wrong answers of the other steps are composed too: see `mistakeTexts`.
  */
 function stepTexts(step, isTest) {
   const texts = [step.text];
@@ -108,11 +109,11 @@ function stepTexts(step, isTest) {
 }
 
 /**
- * What a level test says after a wrong `move` or `collect` answer: `testCorrection` of the
- * reason, which is not only `wrongDefault` (also `wrong[uci]`, „Tady by ti … vzal …“, pat,
- * the move limit …). So ask the runner itself: play every offered move once.
+ * What a lesson says after a wrong `move` or `collect` answer (a level test wraps it in
+ * `testCorrection`). The reason is not only `wrongDefault` (also `wrong[uci]`, „Tady by ti …
+ * vzal …“, pat, the move limit …). So ask the runner itself: play every offered move once.
  */
-function testMistakeTexts(lesson, index) {
+function mistakeTexts(lesson, index) {
   const step = lesson.steps[index];
   const runner = createLessonRunner(lesson, { animalId: ANIMAL }, index);
   const texts = new Set();
@@ -129,15 +130,24 @@ function testMistakeTexts(lesson, index) {
     }
   } else if (step.kind === 'collect' && step.maxMoves !== undefined) {
     // The message depends on the limit only: one failing path is enough.
-    texts.add(testCorrection(outOfMoves(step.maxMoves)));
+    const why = outOfMoves(step.maxMoves);
+    texts.add(lesson.test ? testCorrection(why) : why);
   }
   return [...texts];
 }
 
+/** Playing every move is slow (minutes for all levels) and the report asks again: keep it. */
+const textsOfLesson = new Map();
+
 function lessonTexts(lesson) {
+  if (!textsOfLesson.has(lesson)) textsOfLesson.set(lesson, extractLessonTexts(lesson));
+  return textsOfLesson.get(lesson);
+}
+
+function extractLessonTexts(lesson) {
   const isTest = lesson.test !== undefined;
   const texts = lesson.steps.flatMap((s) => stepTexts(s, isTest));
-  if (isTest) texts.push(...lesson.steps.flatMap((_, i) => testMistakeTexts(lesson, i)));
+  texts.push(...lesson.steps.flatMap((_, i) => mistakeTexts(lesson, i)));
   texts.push(lesson.outro);
   if (lesson.test) texts.push(lesson.test.failOutro);
   return texts;

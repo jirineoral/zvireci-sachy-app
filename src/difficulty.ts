@@ -61,10 +61,12 @@ export function isDifficultyLevel(value: number): value is DifficultyLevel {
 }
 
 /**
- * The campaign's own level 3: as strong as level 3 was before 2026-12-31. Level 3 was then
- * made stronger so that it beats level 2; the campaign's opponents were not to get harder.
+ * The campaign's own level 3. Level 3 of the menu was made stronger on 2026-12-31 so that it
+ * beats level 2; with this one the opponents around it (8th and 9th of 18) are no harder than
+ * they were with Stockfish 18. Slightly weaker than the old level 3, because skill 1 is
+ * reached only on the way to level 4.
  */
-const CAMPAIGN_LEVEL_3: Pick<Difficulty, 'options' | 'limits'> = { options: { skillLevel: 1, multiPv: 5 }, limits: { depth: 1, movetimeMs: 400 } };
+const CAMPAIGN_LEVEL_3: Pick<Difficulty, 'options' | 'limits'> = { options: { skillLevel: 0, multiPv: 5 }, limits: { depth: 1, movetimeMs: 400 } };
 
 /** Skill Level picks among at least this many lines, whatever MultiPV says (Stockfish). */
 const SKILL_MIN_LINES = 4;

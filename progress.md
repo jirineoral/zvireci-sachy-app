@@ -35,7 +35,7 @@ Each level against the one below, 19 with the new numbers: 2–1 86.3 %, **3–2
 5–4 83.7 %, 6–5 83.5 % (1000 each, ± 2.5 or less).
 
 - **Level 3 does not beat level 2; they are equal.** This is older than the engine change: with 18 level 3 *loses* to
-  level 2 (43.9 ± 3.5 %, 600 games, tuning openings). Keeping both within 45–55 % of 18 leaves no room for a clear
+  level 2 (43.9 ± 3.5 %, 600 games, tuning openings; the review got 46.3 ± 4.4 % and, with its own script, 47.0 ± 4.6 %). Keeping both within 45–55 % of 18 leaves no room for a clear
   step: even at the edges of that range level 3 scored only 50.5 ± 1.6 %. A real step needs a weaker level 2 or a
   stronger level 3 than children play today, an owner decision.
 - **The first verification rejected level 3** (skill 0 depth 1: 55.2 ± 1.5 %, 4000 games). It was tuned again on the
@@ -47,8 +47,8 @@ Each level against the one below, 19 with the new numbers: 2–1 86.3 %, **3–2
   is harder than before; 3.65 44.9 %, 4.53 52.5 %; 4.82–5.7 49–53 %.
 - **Move quality** (about 1300 positions per level, judged by the full Stockfish 18 at depth 11), centipawn loss new / old:
   107/105, 85/78, 83/84, 76/75, 63/64, 46/46; blunders ≥ 200 cp 16.0/15.8, 11.6/10.1, 10.3/10.1, 9.6/8.9, 6.9/6.1, 3.2/2.7 %.
-- With move feedback on (off by default; its analysis shares the hash with the opponent): level 1 43.8 ± 3.8 %, level 2 35.5 ± 3.3 % (600 games each), so 19 would be easier than today there.
-- Reproduce: `scripts/match-engines.mjs` (header explains it). Openings and top-N draws are seeded; the engine seeds its own
+- With move feedback on (off by default; its analysis shares the hash with the opponent; approximate, the script runs one of the app's two analyses): level 1 43.8 ± 3.8 %, level 2 35.5 ± 3.3 % (600 games each), so 19 would be easier than today there.
+- Reproduce: `scripts/match-engines.mjs` (header explains it). It reads the levels from `src/difficulty.ts`, so the "new numbers" column needs a checkout of `ec6effa` or `--try` per level (level 3 with `"multiPv":5`). Openings and top-N draws are seeded; the engine seeds its own
   Skill Level choice by the clock, so levels 3–6 vary slightly between runs.
 - With the swap in place (before undoing it) `check:endgames` (81 positions), `test:lessons` 188, `test:seasons` 328,
   `test:saved-game` 8, `test:ui` 34 + 5 and `test:offline` passed. An installed copy with 18 in its cache also moved to 19 through

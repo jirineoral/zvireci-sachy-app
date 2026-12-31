@@ -70,7 +70,7 @@ arrive and you may prefer the current pin-by-hand policy.
 | Ignored-but-committed files | info — none | `git log --all --diff-filter=A --name-only` intersected with every `.gitignore` pattern: empty. `public/engine/`, `dist/`, `node_modules/`, `.claude/`, `_debug/` never entered the history |
 | **Stale bundles published**: five superseded `assets/index-*.js` / three `.css` from earlier builds were live on Pages | low (fixed) | Cause: every deploy copied `dist/` *over* the Pages working copy. None of the stale bundles contained debug hooks (grepped for `SKM_DEBUG`, `debugLoadFen`, `__SKM`, `[uci`), so exposure was "old versions of the same app". Fix: `scripts/publish-pages.mjs` removes the build output before copying (`df7f45c`); the Pages repo now holds exactly one build (`4c96580` → cleaned in the following Pages commit) |
 | Source maps / debug hooks in `dist/` | info — none | No `.map` files (Vite default `sourcemap: false`); `grep -c "SKM_DEBUG\|debugLoadFen\|uci >" dist/assets/*.js` = 0 |
-| Contents of the published tree | info | `index.html`, one JS + one CSS bundle, `engine/{stockfish-18-lite-single.js,.wasm,LICENSE-GPL-3.0.txt}`, `piece-sets/sets.json`, `piece-sets/CONTRACT.md`, `piece-sets/{farm,farm-busts,farm-busts-inverse}/*.png` + `pieces.css`. Nothing else. Two things worth knowing: `piece-sets/CONTRACT.md` is public because it lives under `public/` (harmless documentation; move it to `docs/` if you prefer — not done, several docs reference its path); `farm-busts-inverse/` is published although not yet selectable (Phase 5A) |
+| Contents of the published tree | info | `index.html`, one JS + one CSS bundle, `engine/{stockfish-19-lite-single.js,.wasm,LICENSE-GPL-3.0.txt}`, `piece-sets/sets.json`, `piece-sets/CONTRACT.md`, `piece-sets/{farm,farm-busts,farm-busts-inverse}/*.png` + `pieces.css`. Nothing else. Two things worth knowing: `piece-sets/CONTRACT.md` is public because it lives under `public/` (harmless documentation; move it to `docs/` if you prefer — not done, several docs reference its path); `farm-busts-inverse/` is published although not yet selectable (Phase 5A) |
 | `assets/source/*.png` (the AI-generated sheets) | info — deliberate | They are in the **private** source repo only. The Pages repo receives `dist/`, which contains the *extracted* 256×256 pieces — those are public by necessity. The full sheets are not published |
 | Both repos private, site public | info — as intended | `gh repo view` → `PRIVATE` for both; Pages `build_type: legacy`, branch `main`, path `/`, HTTPS enforced |
 
@@ -159,8 +159,8 @@ IndexedDB and `sessionStorage`. The player-facing summary is `public/soukromi.ht
 
 Outbound requests observed on `vite preview` during a game with set switching, read from
 the browser's request log and `performance.getEntriesByType('resource')`:
-`/`, `/assets/index-*.js`, `/assets/index-*.css`, `/engine/stockfish-18-lite-single.js`,
-`/engine/stockfish-18-lite-single.wasm` (HEAD pre-check + the worker's GET),
+`/`, `/assets/index-*.js`, `/assets/index-*.css`, `/engine/stockfish-19-lite-single.js`,
+`/engine/stockfish-19-lite-single.wasm` (HEAD pre-check + the worker's GET),
 `/piece-sets/sets.json`, `/piece-sets/<id>/pieces.css` and the set PNGs, plus the
 `data:image/svg+xml` cburnett pieces. **Every request is same-origin.** No fonts, no CDN,
 no analytics, no telemetry; the CSP `connect-src` makes a stray external request fail

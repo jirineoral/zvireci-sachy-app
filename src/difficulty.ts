@@ -62,7 +62,7 @@ export function isDifficultyLevel(value: number): value is DifficultyLevel {
 
 /**
  * The campaign's own level 3. Level 3 of the menu was made stronger on 2026-12-31 so that it
- * beats level 2; with this one the opponents around it (8th and 9th of 18) are no harder than
+ * beats level 2; with this one the opponents around it (8th and 9th of 18) are not noticeably harder than
  * they were with Stockfish 18. Slightly weaker than the old level 3, because skill 1 is
  * reached only on the way to level 4.
  */

@@ -1,4 +1,4 @@
-# Stockfish 18.0.8 → 19.0.2, levels re-tuned 2026-12-31 (branch `burner/stockfish19-1231`): TAKEN, not merged, not deployed
+# Stockfish 18.0.8 → 19.0.2, levels re-tuned 2026-12-31 (branch `burner/stockfish19-1231`): TAKEN, merged and deployed 2027-01-01
 
 **First reply on a 4 Mbit/s link, start of the page to the engine's first move: 8.3 s instead of 22.6 s** (median of 6 / 3
 runs, headless Edge, throwaway server with one shared 4 Mbit/s link and gzip; engine 1.2 MB instead of 5.6 MB on the wire).
@@ -28,6 +28,7 @@ Score = wins + ½ draws, ± 95 %.
 - Level 3 did not beat level 2 before (44–47 % with 18). It is stronger than today on purpose; children on level 3 will notice.
   Tuning openings: skill 1 gave 58.5 % over level 2 and lost to level 4 with 37.7 %; skill 2: 61.7 / 41.4 %; skill 3: 66.8 / 47.2 %.
   Skill 1 is the smallest step up.
+- Level 3 is `DEFAULT_DIFFICULTY`, so existing players who never changed the level get the stronger one too; new players start on 1.
 - Level 7 keeps its numbers (skill 20, depth 14); its strength against 18 was not measured.
 
 **Campaign**, 18 opponents, each against the same opponent with 18 (1000 games, 8th and 9th 4000 on fresh openings, `--skip 20000`):
@@ -39,11 +40,14 @@ Score = wins + ½ draws, ± 95 %.
 - ± 2.1–3.0 for the others; opponents 1 and 18 are levels 1 and 6. The campaign has its own level 3 (`CAMPAIGN_LEVEL_3` in
   `src/difficulty.ts`: skill 0, MultiPV 5), so the stronger level 3 does not reach it. The first try (skill 1) left the ninth at 59.5 ± 1.4 %.
 - The seventh is clearly easier than today: with 18 it was a spike, stronger than level 3. Left as it is.
+- **Open, older than 19 (review, 300–400 games each): the campaign dips after the seventh opponent**, although it promises ever stronger ones.
+  With 19 the 8th scores 14.8 % against the 7th, 19.4 % against the 6th; the 10th 23.7 % against the 7th. With 18 it was worse (0.8, 22.3, 6.2 %).
 
 ## Tests and what is not verified
 
 - `check:endgames` 81 positions, `test:lessons` 189, `test:seasons` 328, `test:saved-game` 8, `test:ui` 36 + 5, `test:offline` (after
-  `build:pages`): all passed. The move of an installed copy from 18 to 19 was tested in the first attempt, not repeated.
+  `build:pages`): all passed. The review moved an installed copy from 18 to 19
+  through the service worker (game in progress, reopened, offline, connection lost midway): passed, the files of 18 are gone.
 - With move feedback on (off by default) levels 1 and 2 were easier than today in the first attempt (43.8 / 35.5 %, 600 games); not measured again.
 - Not verified: real phones, Safari, children playing, the live site. Skill Level is seeded by the clock, so levels 3–6 vary slightly between runs.
 - Reproduce: header of `scripts/match-engines.mjs`; `--old` needs stockfish@18.0.8 installed outside the repo.

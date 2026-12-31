@@ -55,6 +55,13 @@ Each level against the one below, 19 with the new numbers: 2–1 86.3 %, **3–2
   the update banner, dropped the old engine files and played offline (throwaway script).
 - Not verified: real phones, Safari, children playing; first-move time was not measured again.
 
+# Read-aloud clips for mini-game results 2026-12-31 (branch `burner/minihry-hlasky-1231`, NOT uploaded, NOT deployed)
+
+- `scripts/mini-sim.mjs` `miniFeedback` plays 3000 seeded games per mini step through the runner; `build.mjs` and the clip test use it.
+- 6 new texts (12 files) in `src/lessons/audio-manifest.json`; no old entry changed. `r2-upload.mjs --dry-run`: exactly these 12 files missing on R2.
+- Not reachable with today's lessons, so not recorded: the default winning messages (every mini step has `success`), a queen-game draw (the queen always has a move), „Pěšec ti vzal …“ for another piece than the queen.
+- test:lessons 189, test:ui 34 + 5, test:offline green. Clips measured, not listened to.
+
 # Read-aloud clips for wrong answers in ordinary lessons 2026-12-31 (branch `burner/lekce-hlasky-1231`, clips on R2, deployed 2026-12-31)
 
 - `scripts/lesson-audio/build.mjs` now plays every offered move through the runner in all lessons, not only level tests (texts are cached per lesson; a full run takes several minutes). `scripts/test-lesson-runner.mjs` checks the clips of all lessons (failed before: 703 of 1648 messages silent).

@@ -16,7 +16,8 @@
 //     fixed strings, not the runner's dynamically composed explanations) success/explain text,
 //     `wrongDefault`, and the `wrong`/`wrongExplain` maps' values; plus the lesson's outro and
 //     a level test's `failOutro`. What the runner composes after a wrong `move` or `collect`
-//     answer (lessons and tests alike) is collected by playing the moves through it.
+//     answer (lessons and tests alike) is collected by playing the moves through it, a
+//     mini-game's result messages by playing seeded games through it.
 //  2. Resolves `{piece}` placeholders the same way the app and the video pipeline do
 //     (`resolveText`, default character "kuzlata") and normalises notation for speech
 //     (`pronounce`) — the exact string that is spoken. The app looks up the same normalised
@@ -47,6 +48,7 @@ const { COURSE } = await import('../../src/lessons/course.ts');
 const { resolveText } = await import('../../src/lessons/text.ts');
 const { pronounce } = await import('../../src/lessons/pronounce.ts');
 const { createLessonRunner, needsPromotion, outOfMoves, testPraise, testCorrection } = await import('../../src/lessons/runner.ts');
+const { miniFeedback } = await import('../mini-sim.mjs');
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..', '..');
@@ -82,11 +84,11 @@ const REPORT_ONLY = flag('report-only');
 
 /**
  * Every static text a child can see on one step (dynamic, per-move explanations excluded;
- * `mistakeTexts` adds those).
+ * `runnerTexts` adds those).
  * `isTest` (the lesson has a `test`): a `choose` step there never shows its plain `explain` or
  * `wrongExplain`/`wrongDefault` (runner.ts's `settleTest`, one attempt only) — it always shows
  * `testPraise(explain)` or `testCorrection(explain)`, so those are the composed strings to record.
- * The wrong answers of the other steps are composed too: see `mistakeTexts`.
+ * The wrong answers of the other steps are composed too: see `runnerTexts`.
  */
 function stepTexts(step, isTest) {
   const texts = [step.text];
@@ -109,12 +111,14 @@ function stepTexts(step, isTest) {
 }
 
 /**
- * What a lesson says after a wrong `move` or `collect` answer (a level test wraps it in
+ * What the runner composes on a step: in a mini-game the results (and the pawns' pass), else
+ * what a lesson says after a wrong `move` or `collect` answer (a level test wraps it in
  * `testCorrection`). The reason is not only `wrongDefault` (also `wrong[uci]`, „Tady by ti …
  * vzal …“, pat, the move limit …). So ask the runner itself: play every offered move once.
  */
-function mistakeTexts(lesson, index) {
+function runnerTexts(lesson, index) {
   const step = lesson.steps[index];
+  if (step.kind === 'mini') return miniFeedback(lesson, index, { animalId: ANIMAL });
   const runner = createLessonRunner(lesson, { animalId: ANIMAL }, index);
   const texts = new Set();
   if (step.kind === 'move') {
@@ -147,7 +151,7 @@ function lessonTexts(lesson) {
 function extractLessonTexts(lesson) {
   const isTest = lesson.test !== undefined;
   const texts = lesson.steps.flatMap((s) => stepTexts(s, isTest));
-  texts.push(...lesson.steps.flatMap((_, i) => mistakeTexts(lesson, i)));
+  texts.push(...lesson.steps.flatMap((_, i) => runnerTexts(lesson, i)));
   texts.push(lesson.outro);
   if (lesson.test) texts.push(lesson.test.failOutro);
   return texts;

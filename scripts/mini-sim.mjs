@@ -4,7 +4,8 @@
 // can, take what is free, push the most advanced pawn to a square no enemy pawn attacks.
 // No lookahead beyond one move — if this wins most games, a child who tries can too.
 // Needs './ts-hooks.mjs' imported first.
-const { miniMoves, miniOutcome, pickReply } = await import('../src/lessons/mini.ts');
+const { miniMoves, miniOutcome, pickReply, seededRandom } = await import('../src/lessons/mini.ts');
+const { createLessonRunner } = await import('../src/lessons/runner.ts');
 const { attacks, moved, parsePlacement, rankOf } = await import('../src/lessons/geometry.ts');
 
 const other = (c) => (c === 'w' ? 'b' : 'w');
@@ -69,4 +70,32 @@ export function simulate(step, random) {
     if (out) return out.result;
   }
   return 'draw';
+}
+
+/** Enough games for the rarest message (the pawns pass: first seen in game 998 of the queen game). */
+const FEEDBACK_GAMES = 3000;
+
+/**
+ * Every message the runner shows while the mini step `index` of `lesson` is played: seeded
+ * games through the runner itself, the child alternately moving at random and as the careful
+ * beginner (random moves alone never get to „Soupeř nemůže táhnout“). Used to record the
+ * read-aloud clips (scripts/lesson-audio/build.mjs) and to check them (the lesson tests).
+ */
+export function miniFeedback(lesson, index, ctx) {
+  const step = lesson.steps[index];
+  const child = step.fen.split(' ')[1];
+  const texts = new Set();
+  for (let seed = 1; seed <= FEEDBACK_GAMES; seed++) {
+    const random = seededRandom(seed);
+    const runner = createLessonRunner(lesson, ctx, index, { random });
+    let view = runner.view;
+    for (let ply = 0; ply < 300 && view.phase === 'task'; ply++) {
+      const all = [...view.movable.dests].flatMap(([from, tos]) => tos.map((to) => [from, to]));
+      const [from, to] = seed % 2 ? all[Math.floor(random() * all.length)] : childMove(step.goal, parsePlacement(view.fen), child, random);
+      view = runner.dispatch({ type: 'move', from, to });
+      if (view.phase === 'task') view = runner.dispatch({ type: 'reply' });
+      if (view.feedback) texts.add(view.feedback.text);
+    }
+  }
+  return [...texts];
 }

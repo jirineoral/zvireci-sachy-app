@@ -6,8 +6,8 @@
 // Run: npm run test:lessons
 import './ts-hooks.mjs';
 import assert from 'node:assert/strict';
-import { childMove } from './mini-sim.mjs';
 
+const { childMove, miniFeedback } = await import('./mini-sim.mjs');
 const { COURSE, allLessons } = await import('../src/lessons/course.ts');
 const { createLessonRunner, renderToBoard, needsPromotion } = await import('../src/lessons/runner.ts');
 const { parsePlacement, pseudoTargets } = await import('../src/lessons/geometry.ts');
@@ -137,14 +137,15 @@ for (const level of COURSE) {
 }
 
 // 1b. Composed messages: a level test prefixes „Správně! “ / „Tohle ne. “, so no text may
-// bring its own „Správně“. Every message a lesson step can show needs a recorded clip (mini-game results are not covered).
+// bring its own „Správně“. Every message a lesson step can show needs a recorded clip.
 const { pronounce } = await import('../src/lessons/pronounce.ts');
 const { readFileSync } = await import('node:fs');
 const clips = JSON.parse(readFileSync(new URL('../src/lessons/audio-manifest.json', import.meta.url), 'utf8')).entries;
 
-/** Every feedback the runner can show on step `i`: all options, all offered moves, a failed collect. */
+/** Every feedback the runner can show on step `i`: all options, all offered moves, a failed collect, mini-game results. */
 function allFeedback(lesson, i) {
   const step = lesson.steps[i];
+  if (step.kind === 'mini') return miniFeedback(lesson, i, { animalId: 'kuzlata' });
   const r = createLessonRunner(lesson, { animalId: 'kuzlata' }, i);
   const seen = new Set();
   const see = (v) => v.feedback && seen.add(v.feedback.text);
@@ -180,11 +181,19 @@ function allFeedback(lesson, i) {
   return [...seen];
 }
 
+/** The playing is slow (moves and games): both tests below share it. */
+const feedbackSeen = new Map();
+function feedbackOf(lesson, i) {
+  const key = `${lesson.id}/${i}`;
+  if (!feedbackSeen.has(key)) feedbackSeen.set(key, allFeedback(lesson, i));
+  return feedbackSeen.get(key);
+}
+
 test('composed messages: praise is never doubled', () => {
   const doubled = [];
   for (const lesson of allLessons()) {
     lesson.steps.forEach((step, i) => {
-      for (const text of allFeedback(lesson, i)) {
+      for (const text of feedbackOf(lesson, i)) {
         if (/^(Správně!|Tohle ne\.)\s*(Správně|Ano)/.test(text)) doubled.push(`${lesson.id}/${step.id}: ${text}`);
       }
     });
@@ -192,12 +201,23 @@ test('composed messages: praise is never doubled', () => {
   assert.equal(doubled.length, 0, `${doubled.length} doubled messages:\n${doubled.join('\n')}`);
 });
 
-test('composed messages: every message of every lesson (mini-game results aside) has a clip', () => {
+test('composed messages: the games reach every mini-game message besides the success texts', () => {
+  const seen = new Set();
+  for (const lesson of allLessons()) {
+    lesson.steps.forEach((step, i) => {
+      if (step.kind === 'mini') for (const text of feedbackOf(lesson, i)) if (text !== step.success) seen.add(text);
+    });
+  }
+  // Lost by promotion / no pawns left / queen taken, two draws, the pawns' pass.
+  assert.equal(seen.size, 6, [...seen].join('\n'));
+});
+
+test('composed messages: every message of every lesson has a clip', () => {
   const silent = new Set();
   let checked = 0;
   for (const lesson of allLessons()) {
     lesson.steps.forEach((step, i) => {
-      for (const text of allFeedback(lesson, i)) {
+      for (const text of feedbackOf(lesson, i)) {
         checked++;
         if (!clips[pronounce(text)]) silent.add(`${lesson.id}/${step.id}: ${text}`);
       }

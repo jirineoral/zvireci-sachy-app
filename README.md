@@ -44,7 +44,7 @@ npm run test:lessons    # the lesson runner driven through every lesson in node
 
 ## Engine
 
-The opponent is [Stockfish 18](https://github.com/official-stockfish/Stockfish) in the
+The opponent is [Stockfish 19](https://github.com/official-stockfish/Stockfish) in the
 WebAssembly packaging of [nmrugg/stockfish.js](https://github.com/nmrugg/stockfish.js)
 (single-threaded "lite" build, npm package `stockfish`), licensed under the **GPL-3.0**.
 `npm install` copies the engine files and the GPL text into `public/engine/`, so the
@@ -332,7 +332,7 @@ A hand-written service worker (`scripts/sw-template.js`, filled in per build by
 builds only) precaches the app shell (the JS/CSS bundle, `index.html`, the manifest, the
 icons, `compat.js`, `soukromi.html`, `THIRD-PARTY-NOTICES.txt` and the small Stockfish
 loader script — under 1 MB) so the app opens and a game against the engine starts with no
-network at all. The Stockfish `.wasm` (~7 MB) and piece sets/lessons/puzzles/sounds/splash
+network at all. The Stockfish `.wasm` (~1.8 MB) and piece sets/lessons/puzzles/sounds/splash
 images are cached the first time they are used instead of being precached — once a
 character or a lesson has been opened while online, it keeps working offline. Nothing
 cross-origin (chess.com, Lichess, the friend relay, Cloudflare Analytics) is ever cached.

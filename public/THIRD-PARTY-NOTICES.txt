@@ -10,18 +10,18 @@ ships here as engine/LICENSE-GPL-3.0.txt. The animal artwork is not under the GP
 Corresponding Source of the version you are using: the commit shown in the app's
 footer ("verze <commit>") in https://github.com/jirineoral/zvireci-sachy-app. The
 engine is built from
-Stockfish 18 (tag sf_18, https://github.com/official-stockfish/Stockfish) by
-stockfish.js 18.0.8 (tag v18.0.8, https://github.com/nmrugg/stockfish.js).
+Stockfish 19 (tag sf_19, https://github.com/official-stockfish/Stockfish) by
+stockfish.js 19.0.2 (tag v19.0.2, https://github.com/nmrugg/stockfish.js).
 
 This site bundles or ships the following third-party works:
 
-1. Stockfish 18 (chess engine), Copyright (C) 2004-2026 The Stockfish developers (see
+1. Stockfish 19 (chess engine), Copyright (C) 2004-2026 The Stockfish developers (see
    the AUTHORS file in its repository), GPL-3.0 —
    https://github.com/official-stockfish/Stockfish — as compiled to WebAssembly by
-   stockfish.js 18.0.8, Copyright (c) 2026 Chess.com, LLC (originally by Nathan Rugg),
+   stockfish.js 19.0.2, Copyright (c) 2026 Chess.com, LLC (originally by Nathan Rugg),
    GPL-3.0 — https://github.com/nmrugg/stockfish.js. The build shipped is the
    single-threaded "lite" one with its neural network embedded, unmodified, as
-   engine/stockfish-18-lite-single.js and engine/stockfish-18-lite-single.wasm;
+   engine/stockfish-19-lite-single.js and engine/stockfish-19-lite-single.wasm;
    licence text: engine/LICENSE-GPL-3.0.txt.
 
 2. chessground (board rendering), Copyright (C) Lichess Team, GPL-3.0-or-later —

@@ -55,7 +55,7 @@ Each level against the one below, 19 with the new numbers: 2–1 86.3 %, **3–2
   the update banner, dropped the old engine files and played offline (throwaway script).
 - Not verified: real phones, Safari, children playing; first-move time was not measured again.
 
-# Read-aloud clips for mini-game results 2026-12-31 (branch `burner/minihry-hlasky-1231`, NOT uploaded, NOT deployed)
+# Read-aloud clips for mini-game results 2026-12-31 (uploaded and deployed 2026-12-31, edd9d32, Pages 4f7508d; 502 live files match, no console errors)
 
 - `scripts/mini-sim.mjs` `miniFeedback` plays 3000 seeded games per mini step through the runner; `build.mjs` and the clip test use it.
 - 6 new texts (12 files) in `src/lessons/audio-manifest.json`; no old entry changed. `r2-upload.mjs --dry-run`: exactly these 12 files missing on R2.

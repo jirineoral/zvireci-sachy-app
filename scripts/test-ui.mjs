@@ -10,6 +10,7 @@
  *
  * Nothing here talks to the friend relay: the Kamarád test only opens and cancels the card.
  */
+import { readFileSync } from 'node:fs';
 import { startPreview, launchBrowser, newPage } from './ui-harness.mjs';
 
 const tests = [];
@@ -910,6 +911,64 @@ test('seasons: Christmas reads the first switch keys; each season keeps its own 
   const errs = old.errors.concat(both.errors, greet.errors);
   assert(errs.length === 0, `page errors: ${errs.join(' | ')}`);
   for (const p of [old, both, greet]) await p.context.close();
+});
+
+const clips = JSON.parse(readFileSync(new URL('../src/lessons/audio-manifest.json', import.meta.url), 'utf8')).entries;
+
+test('read-aloud: the pawns\' pass is read; the step text that comes back is not read again', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop', { local: { 'skm.sounds': 'on', 'skm.speak': 'on' } });
+  // Every speak() asks for the .ogg first; an undecodable answer is not cached, so requests count the readings.
+  const asked = [];
+  await page.route('https://videa.zvirecisachy.cz/lesson-audio/**', (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, body: '' });
+  });
+  const readings = (text) => asked.filter((u) => u.endsWith(`/${clips[text]}.ogg`)).length;
+  const pass = 'Soupeř nemůže táhnout. Hraješ znovu ty.';
+  const task = 'Seber dámou všech pět pěšců. Nestoupej šikmo před pěšce, vzal by ti dámu.';
+
+  await load(page, url);
+  // The opponent picks its first move from now on (the runner keeps the generator it starts with).
+  await page.evaluate(() => (Math.random = () => 0));
+  await startLesson(page, 'Kolik figury stojí');
+  const next = () => page.click('.lesson-next');
+  const choose = (label) => page.click(`.lesson-choice:text-is("${label}")`);
+  await next();
+  await next();
+  await choose('Věž');
+  await next();
+  await next();
+  await choose('Ne');
+  await next();
+  await move(page, 'e3', 'd5');
+  await next();
+  await next();
+  const step = async (from, to) => {
+    await move(page, from, to);
+    // The board reports the move a tick later, and a tap while the opponent thinks would drop its reply.
+    const thinking = (want) => page.waitForFunction((w) => document.querySelector('.lesson-counter').textContent.includes('soupeř táhne') === w, want);
+    await thinking(true);
+    await thinking(false);
+  };
+  for (const uci of ['d1d7', 'd7e7', 'e7c7', 'c7b6', 'b6e6', 'e6a2']) await step(uci.slice(0, 2), uci.slice(2));
+  assert((await page.textContent('.lesson-feedback')) === pass, `no pass: "${await page.textContent('.lesson-feedback')}"`);
+  await page.waitForTimeout(300);
+  assert(readings(pass) === 1, `the pass was read ${readings(pass)} times`);
+  await page.click('.lesson-speak');
+  await page.waitForTimeout(300);
+  assert(readings(pass) === 2, '🔊 does not read the pass');
+
+  const before = readings(task);
+  assert(before > 0, 'the task was never read');
+  await step('a2', 'c2'); // the message is gone, the task's text is what the button reads again
+  assert((await page.textContent('.lesson-feedback')) === '', 'the pass message stayed');
+  await page.waitForTimeout(300);
+  assert(readings(task) === before, 'the task was read again by itself');
+  await page.click('.lesson-speak');
+  await page.waitForTimeout(300);
+  assert(readings(task) === before + 1, '🔊 does not read the task');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
 });
 
 const devsite = process.argv.includes('--devsite');

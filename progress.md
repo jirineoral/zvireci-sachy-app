@@ -59,8 +59,10 @@ Each level against the one below, 19 with the new numbers: 2–1 86.3 %, **3–2
 
 - `scripts/mini-sim.mjs` `miniFeedback` plays 3000 seeded games per mini step through the runner; `build.mjs` and the clip test use it.
 - 6 new texts (12 files) in `src/lessons/audio-manifest.json`; no old entry changed. `r2-upload.mjs --dry-run`: exactly these 12 files missing on R2.
+- Review fix: the lesson panel skipped `info` messages, so the pawns' pass was never read. It reads them now; the step text that returns after the child's next move is not auto-read again. UI test `read-aloud: the pawns' pass…`.
+- Found, not fixed (older than this branch): a tap on the board while the mini-game opponent thinks cancels its reply (`dispatch` in `src/ui/lesson-panel.ts` calls `cancelReply` even for an ignored input); the game hangs until Zkusit znovu or Dál.
 - Not reachable with today's lessons, so not recorded: the default winning messages (every mini step has `success`), a queen-game draw (the queen always has a move), „Pěšec ti vzal …“ for another piece than the queen.
-- test:lessons 189, test:ui 34 + 5, test:offline green. Clips measured, not listened to.
+- test:lessons 189, test:ui 35 + 5, test:offline green. Clips measured, not listened to.
 
 # Read-aloud clips for wrong answers in ordinary lessons 2026-12-31 (branch `burner/lekce-hlasky-1231`, clips on R2, deployed 2026-12-31)
 

@@ -152,6 +152,7 @@ export function buildLessonPanel(deps: LessonPanelDeps): LessonPanel {
   let lastFeedbackSig: string | null = null; // sound: fire only when a *new* feedback message appears
   let spokenText = ''; // "sova čte nahlas": the text the 🔊 button and auto-read currently target
   let lastSpokenText: string | null = null; // stop/replay only when this text actually changes
+  let infoStepSig: string | null = null; // the step whose 'info' message is showing
   let lastStepSig: string | null = null; // U1: onStep fires once per step shown
 
   const cancelReply = (): void => {
@@ -186,16 +187,20 @@ export function buildLessonPanel(deps: LessonPanelDeps): LessonPanel {
     counter.textContent = finished ? '' : counterText(view);
     counter.hidden = counter.textContent === '';
     renderResult(view);
+    const stepSig = `${lesson.id}:${view.stepIndex}:${finished}`;
 
-    // "Sova čte nahlas": prefer the newest feedback ('good'/'bad'), else the step/outro text.
-    spokenText = !finished && view.feedback && view.feedback.tone !== 'info' ? view.feedback.text : bubbleText.textContent ?? '';
+    // "Sova čte nahlas": prefer the newest feedback, else the step/outro text.
+    spokenText = !finished && view.feedback ? view.feedback.text : bubbleText.textContent ?? '';
+    // An 'info' message cleared by the child's next move: the step's text is back, already heard.
+    const heard = infoStepSig === stepSig && !view.feedback;
+    infoStepSig = view.feedback?.tone === 'info' ? stepSig : null;
     const hasClip = spokenText !== '' && hasAudio(spokenText);
     const canSpeak = hasClip && voiceEnabled();
     speakBtn.hidden = !canSpeak; // also hidden while Zvuky is off: a silent button helps no one
     if (spokenText !== lastSpokenText) {
       lastSpokenText = spokenText;
       stopSpeaking();
-      if (canSpeak && deps.autoSpeak?.()) speak(spokenText);
+      if (canSpeak && !heard && deps.autoSpeak?.()) speak(spokenText);
     }
 
     choices.replaceChildren(
@@ -262,7 +267,6 @@ export function buildLessonPanel(deps: LessonPanelDeps): LessonPanel {
     }
     if (!finished) doneReported = false; // a restarted test reports again
     scheduleReply(view);
-    const stepSig = `${lesson.id}:${view.stepIndex}:${finished}`;
     if (stepSig !== lastStepSig) {
       lastStepSig = stepSig;
       deps.onStep?.(!finished && view.phase === 'task' && view.stepKind !== 'show' && !view.choices.some((c) => c.label !== undefined));
@@ -354,6 +358,7 @@ export function buildLessonPanel(deps: LessonPanelDeps): LessonPanel {
     cancelReply();
     stopSpeaking();
     lastSpokenText = null;
+    infoStepSig = null;
     container.hidden = true;
     lesson = null;
     runner = null;
@@ -365,6 +370,7 @@ export function buildLessonPanel(deps: LessonPanelDeps): LessonPanel {
       cancelReply();
       stopSpeaking();
       lastSpokenText = null;
+      infoStepSig = null;
       lesson = l;
       board = b;
       runner = createLessonRunner(l, ctx);

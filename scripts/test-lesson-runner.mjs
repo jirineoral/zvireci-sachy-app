@@ -208,8 +208,14 @@ test('composed messages: the games reach every mini-game message besides the suc
       if (step.kind === 'mini') for (const text of feedbackOf(lesson, i)) if (text !== step.success) seen.add(text);
     });
   }
-  // Lost by promotion / no pawns left / queen taken, two draws, the pawns' pass.
-  assert.equal(seen.size, 6, [...seen].join('\n'));
+  assert.deepEqual([...seen].sort(), [
+    'Nemáš žádný tah. Je to remíza. Zkus to znovu!',
+    'Nezbyl ti žádný pěšec. Tentokrát vyhrál soupeř. Zkus to znovu!',
+    'Pěšec ti vzal dámu. Tentokrát vyhrál soupeř. Zkus to znovu!',
+    'Soupeř nemá žádný tah. Je to remíza. Zkus to znovu!',
+    'Soupeř nemůže táhnout. Hraješ znovu ty.',
+    'Soupeřův pěšec doběhl na konec. Tentokrát vyhrál soupeř. Zkus to znovu!',
+  ].sort());
 });
 
 test('composed messages: every message of every lesson has a clip', () => {

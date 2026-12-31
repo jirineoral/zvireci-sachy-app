@@ -137,7 +137,7 @@ for (const level of COURSE) {
 }
 
 // 1b. Composed messages: a level test prefixes „Správně! “ / „Tohle ne. “, so no text may
-// bring its own „Správně“. Every message any lesson can show needs a recorded clip.
+// bring its own „Správně“. Every message a lesson step can show needs a recorded clip (mini-game results are not covered).
 const { pronounce } = await import('../src/lessons/pronounce.ts');
 const { readFileSync } = await import('node:fs');
 const clips = JSON.parse(readFileSync(new URL('../src/lessons/audio-manifest.json', import.meta.url), 'utf8')).entries;
@@ -192,7 +192,7 @@ test('composed messages: praise is never doubled', () => {
   assert.equal(doubled.length, 0, `${doubled.length} doubled messages:\n${doubled.join('\n')}`);
 });
 
-test('composed messages: every message of every lesson has a clip', () => {
+test('composed messages: every message of every lesson (mini-game results aside) has a clip', () => {
   const silent = new Set();
   let checked = 0;
   for (const lesson of allLessons()) {

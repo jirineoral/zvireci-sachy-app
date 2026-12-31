@@ -1,8 +1,8 @@
-# Read-aloud clips for wrong answers in ordinary lessons 2026-12-31 (branch `burner/lekce-hlasky-1231`, clips NOT uploaded, NOT deployed)
+# Read-aloud clips for wrong answers in ordinary lessons 2026-12-31 (branch `burner/lekce-hlasky-1231`, clips on R2, deployed 2026-12-31)
 
 - `scripts/lesson-audio/build.mjs` now plays every offered move through the runner in all lessons, not only level tests (texts are cached per lesson; a full run takes several minutes). `scripts/test-lesson-runner.mjs` checks the clips of all lessons (failed before: 703 of 1648 messages silent).
 - 42 new texts (84 files, 1.43 MB) in `src/lessons/audio-manifest.json`; no old entry changed or removed. `r2-upload.mjs --dry-run`: exactly these 84 files missing on R2.
-- Next: review, `node scripts/r2-upload.mjs` (the clips are in `scripts/lesson-audio/out/` of this worktree), build and deploy.
+- Independent review: no MUST. 84 files uploaded, all return 200; test:lessons 188, test:ui 34 + 5, test:offline green. Clips measured, not listened to.
 - Still silent (not part of this change): the mini-game result messages composed in `runner.ts` (`finishMini`, `onMiniReply`).
 
 # Dependency updates 2026-12-30 (branch `deps-1230`, Dependabot PRs 8, 9, 10)

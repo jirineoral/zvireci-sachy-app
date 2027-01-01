@@ -173,6 +173,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // The read-aloud clip list (`?v=<content hash>`): cache-first like the rest of the shell. A
+  // client left open over a deploy asks for the old `?v=`; offline it gets the list we have.
+  if (url.pathname === '/audio-manifest.json') {
+    event.respondWith(
+      cacheFirst(event, request, CACHE_NAME).catch(
+        async () => (await caches.match(request, { ignoreVary: true, ignoreSearch: true })) ?? Response.error(),
+      ),
+    );
+    return;
+  }
+
   // Everything else same-origin (the precached app shell, the small Stockfish JS loader,
   // and any same-origin URL not covered above): cache-first, falling back to network.
   event.respondWith(cacheFirst(event, request, CACHE_NAME));

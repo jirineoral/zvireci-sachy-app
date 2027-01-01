@@ -11,11 +11,16 @@
  *      still says "staženo", a game against the engine gets an answer (wasm from cache);
  *   4. a lesson opens, 🔊 Přečíst fetches its clip from the worker (no network), a Range
  *      request for a cached clip is answered 206 (+ suffix range, 416);
- *   5. lesson progress ("Tohle umím") survives another offline reload.
+ *   5. lesson progress ("Tohle umím") survives another offline reload;
+ *   6. an update from an older version with everything downloaded fetches no clip again, and a
+ *      page left over from before still gets a clip list, online and offline.
+ *      OLD_DIST=<folder> uses a real older build; by default the old one is today's build with
+ *      a worker that does not precache the clip list.
  *
  *   node scripts/test-offline.mjs            (npm run test:offline)
  */
-import { readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startPreview, launchBrowser, VIEWPORTS } from './ui-harness.mjs';
@@ -24,6 +29,9 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const AUDIO_PREFIX = 'https://videa.zvirecisachy.cz/lesson-audio/';
 const manifest = JSON.parse(readFileSync(join(ROOT, 'src/lessons/audio-manifest.json'), 'utf-8'));
 const CLIP_COUNT = new Set(Object.values(manifest.entries)).size;
+
+/** The clip list URL the built worker precaches. */
+const LIST_URL = /audio-manifest\.json\?v=[0-9a-f]{12}/.exec(readFileSync(join(ROOT, 'dist/sw.js'), 'utf-8'))?.[0];
 
 function assert(cond, message) {
   if (!cond) throw new Error(message);
@@ -66,6 +74,85 @@ async function waitForBoot(page) {
 }
 
 const step = (name) => console.log(`  · ${name}`);
+
+/** Every URL in the audio cache(s), sorted. */
+const audioKeys = (page) =>
+  page.evaluate(async () => {
+    const urls = [];
+    for (const name of (await caches.keys()).filter((n) => n.startsWith('skm-audio-'))) {
+      for (const request of await (await caches.open(name)).keys()) urls.push(request.url);
+    }
+    return urls.sort();
+  });
+
+const downloaded = (page) => page.waitForFunction(() => /✓ Staženo/.test(document.querySelector('.offline-status')?.textContent ?? ''), null, { timeout: 300000 });
+
+async function updateFromOlderVersion() {
+  step(`update from ${process.env.OLD_DIST ? 'OLD_DIST' : 'an older version'}: no clip is downloaded again`);
+  const dir = mkdtempSync(join(tmpdir(), 'skm-update-'));
+  let site;
+  let context;
+  try {
+    cpSync(process.env.OLD_DIST ?? join(ROOT, 'dist'), dir, { recursive: true });
+    if (!process.env.OLD_DIST) {
+      const sw = readFileSync(join(dir, 'sw.js'), 'utf-8');
+      const old = sw.replace(`,"/${LIST_URL}"`, '').replace(/const CACHE_VERSION = '[0-9a-f]+'/, "const CACHE_VERSION = '000000000000'");
+      assert(!old.includes(LIST_URL) && old.includes("'000000000000'"), 'could not make the old worker');
+      writeFileSync(join(dir, 'sw.js'), old);
+    }
+    site = await startPreview(dir);
+    context = await browser.newContext({ ...VIEWPORTS.mobile, locale: 'cs-CZ', serviceWorkers: 'allow' });
+    await context.addInitScript(() => sessionStorage.setItem('skm.introShown', '1'));
+    let clipHits = 0;
+    await context.route('**/*', async (route) => {
+      const url = route.request().url();
+      if (url.startsWith(new URL(site.url).origin)) return route.continue();
+      if (!url.startsWith(AUDIO_PREFIX)) return route.abort();
+      clipHits++;
+      return route.fulfill({ status: 200, headers: { 'content-type': 'audio/ogg', 'access-control-allow-origin': '*' }, body: WAV });
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (err) => errors.push(String(err)));
+    await page.goto(site.url);
+    await waitForBoot(page);
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 60000 });
+    await page.click('.offline-download:not([disabled])', { timeout: 30000 });
+    await downloaded(page);
+    const before = await audioKeys(page);
+    assert(before.length === CLIP_COUNT, `old version stored ${before.length} clips`);
+    const oldShells = await page.evaluate(async () => (await caches.keys()).filter((n) => n.startsWith('skm-cache-')));
+    const hitsBefore = clipHits;
+
+    // Deploy today's build over the old one and take the update the way a player does.
+    rmSync(dir, { recursive: true, force: true });
+    cpSync(join(ROOT, 'dist'), dir, { recursive: true });
+    await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+    await page.waitForSelector('.skm-update-banner button', { timeout: 120000 });
+    await Promise.all([page.waitForEvent('load'), page.click('.skm-update-banner button')]);
+    await waitForBoot(page);
+    await downloaded(page);
+    const shells = await page.evaluate(async () => (await caches.keys()).filter((n) => n.startsWith('skm-cache-')));
+    assert(shells.length === 1 && !oldShells.includes(shells[0]), `shell caches after the update: ${shells} (before ${oldShells})`);
+    assert(await page.evaluate(async (url) => (await caches.match(url)) !== undefined, `/${LIST_URL}`), 'the new worker did not precache the list');
+    assert(JSON.stringify(await audioKeys(page)) === JSON.stringify(before), 'the stored clips changed over the update');
+    assert(clipHits === hitsBefore, `${clipHits - hitsBefore} clip request(s) during the update`);
+
+    // A page opened before a later deploy still asks for its own ?v=.
+    const staleList = () => page.evaluate(async () => Object.keys((await (await fetch('/audio-manifest.json?v=000000000000')).json()).entries).length);
+    assert((await staleList()) > 1000, 'no list for an old ?v= online');
+    await context.setOffline(true);
+    await page.evaluate(async () => {
+      for (const name of await caches.keys()) await (await caches.open(name)).delete('/audio-manifest.json?v=000000000000', { ignoreVary: true });
+    });
+    assert((await staleList()) > 1000, 'no list for an old ?v= offline');
+    assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  } finally {
+    await context?.close();
+    await site?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 const server = await startPreview();
 const browser = await launchBrowser();
@@ -130,6 +217,7 @@ try {
     return Promise.all(paths.map(async (p) => [p, (await cache.match(p)) !== undefined]));
   });
   assert(warmed.every(([, ok]) => ok), `not cached at install: ${JSON.stringify(warmed)}`);
+  assert(await page.evaluate(async (url) => (await caches.match(url)) !== undefined, `/${LIST_URL}`), `${LIST_URL} not precached`);
 
   step(`offline download (${CLIP_COUNT} clips + pieces + engine)`);
   await page.waitForSelector('.offline-row:not([hidden]) .offline-download:not([disabled])', { timeout: 30000 });
@@ -219,6 +307,7 @@ try {
   await page.waitForSelector('dialog.course-map[open]');
   assert(pageErrors.length === 0, `page errors: ${pageErrors.join(' | ')}`);
   await context.close();
+  await updateFromOlderVersion();
   console.log('\nOffline test: passed');
 } catch (err) {
   failed = true;

@@ -135,9 +135,12 @@ lesson-video pipeline's TTS call (`scripts/lesson-video/tts.ps1`, Windows SAPI, 
 `src/lessons/pronounce.ts`. The clips themselves are **not** committed to git — they are
 uploaded to the same Cloudflare R2 bucket/domain as the lesson videos
 (`https://videa.zvirecisachy.cz`, prefix `lesson-audio/`) and served straight from there; only
-the small `src/lessons/audio-manifest.json` (text → content hash, a few hundred KB) is
-committed, and it is imported straight into the JS bundle — no runtime fetch for it, and no
-CDN cache to invalidate when it changes, because a new build simply ships the new one.
+the small `src/lessons/audio-manifest.json` (text → content hash, about 150 kB) is committed.
+It is not part of the main script: the build ships it as `audio-manifest.json` in the site root
+(`vite.config.ts`), which the app fetches as `audio-manifest.json?v=<content hash>` quietly after
+the page has loaded (unless „Zvuky“ is off), or when a lesson first needs it. A changed list gets
+a new `?v=`; the path stays, so a client left open over a deploy still gets a list instead of a
+404. Until it arrives the 🔊 button is already shown and a press waits for it.
 
 ```
 node scripts/lesson-audio/build.mjs                 # all 5 levels into scripts/lesson-audio/out/
@@ -157,11 +160,12 @@ that those levels no longer need (keeping anything other levels still use) and w
 manifest with sorted keys. `r2-upload.mjs` HEADs each file's public URL first and only
 uploads what is missing — safe to re-run after every `build.mjs` run, with
 `Cache-Control: public, max-age=31536000, immutable` (correct for content-addressed names).
-`src/lessons/voice.ts` looks the currently shown text up in the bundled manifest and plays
+`src/lessons/voice.ts` looks the currently shown text up in that list and plays
 with the same `fetch()` + `decodeAudioData()` + shared `AudioContext` pattern as the sound
 effects (`src/sounds.ts`) — same "never throws" contract, but this fetch is cross-origin (R2,
-CORS-enabled for our own origins) rather than same-origin, and needs the network — it is not
-cached by the service worker, so a clip simply won't play offline instead of erroring.
+CORS-enabled for our own origins) rather than same-origin. The service worker keeps every clip
+that was played (and all of them after „Stáhnout … pro offline“); a clip that is in neither
+place simply won't play offline instead of erroring.
 
 ## Puzzles
 
@@ -330,7 +334,7 @@ generated from the goat king's own artwork by `python scripts/make-icons.py`).
 A hand-written service worker (`scripts/sw-template.js`, filled in per build by
 `scripts/build-sw.mjs` into `dist/sw.js`, registered from `src/pwa.ts` in production
 builds only) precaches the app shell (the JS/CSS bundle, `index.html`, the manifest, the
-icons, `compat.js`, `soukromi.html`, `THIRD-PARTY-NOTICES.txt` and the small Stockfish
+read-aloud clip list `audio-manifest.json`, the icons, `compat.js`, `soukromi.html`, `THIRD-PARTY-NOTICES.txt` and the small Stockfish
 loader script — under 1 MB) so the app opens and a game against the engine starts with no
 network at all. The Stockfish `.wasm` (~1.8 MB) and piece sets/lessons/puzzles/sounds/splash
 images are cached the first time they are used instead of being precached — once a

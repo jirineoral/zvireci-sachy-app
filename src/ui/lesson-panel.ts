@@ -20,7 +20,7 @@ import { createLessonRunner, needsPromotion, renderToBoard, type Feedback, type 
 import { animalSingular, type TextContext } from '../lessons/text';
 import type { Lesson, PieceType, PracticePointer } from '../lessons/types';
 import type { Teacher } from '../lessons/progress';
-import { hasAudio, speak, stopSpeaking, voiceEnabled } from '../lessons/voice';
+import { hasAudio, loadVoiceList, speak, stopSpeaking, voiceEnabled } from '../lessons/voice';
 import { hasLessonVideo, lessonVideoLabel } from '../lessons/videos';
 import { openLessonVideo } from '../video-player';
 
@@ -152,8 +152,31 @@ export function buildLessonPanel(deps: LessonPanelDeps): LessonPanel {
   let lastFeedbackSig: string | null = null; // sound: fire only when a *new* feedback message appears
   let spokenText = ''; // "sova čte nahlas": the text the 🔊 button and auto-read currently target
   let lastSpokenText: string | null = null; // stop/replay only when this text actually changes
+  let shownUnknown: string | null = null; // the text whose 🔊 button appeared before the clip list arrived
   let infoStepSig: string | null = null; // the step whose 'info' message is showing
   let lastStepSig: string | null = null; // U1: onStep fires once per step shown
+
+  /**
+   * The 🔊 button for `spokenText`; returns whether pressing it may read something. While the
+   * clip list is still on its way the button is already there (a press waits for the list). If
+   * the text then turns out to have no clip, it keeps its place, invisible: nothing jumps.
+   */
+  const paintSpeak = (): boolean => {
+    const has = spokenText === '' ? false : hasAudio(spokenText);
+    const on = voiceEnabled(); // also hidden while Zvuky is off: a silent button helps no one
+    const canSpeak = has !== false && on;
+    const keepPlace = has === false && on && shownUnknown === spokenText;
+    speakBtn.hidden = !canSpeak && !keepPlace;
+    speakBtn.classList.toggle('is-silent', keepPlace);
+    if (has === null && on) {
+      shownUnknown = spokenText;
+      // A failed load leaves the button as it is; pressing it tries again.
+      void loadVoiceList().then((ok) => {
+        if (ok && runner) paintSpeak();
+      });
+    }
+    return canSpeak;
+  };
 
   const cancelReply = (): void => {
     if (replyTimer !== null) clearTimeout(replyTimer);
@@ -194,9 +217,7 @@ export function buildLessonPanel(deps: LessonPanelDeps): LessonPanel {
     // An 'info' message cleared by the child's next move: the step's text is back, already heard.
     const heard = infoStepSig === stepSig && !view.feedback;
     infoStepSig = view.feedback?.tone === 'info' ? stepSig : null;
-    const hasClip = spokenText !== '' && hasAudio(spokenText);
-    const canSpeak = hasClip && voiceEnabled();
-    speakBtn.hidden = !canSpeak; // also hidden while Zvuky is off: a silent button helps no one
+    const canSpeak = paintSpeak();
     if (spokenText !== lastSpokenText) {
       lastSpokenText = spokenText;
       stopSpeaking();

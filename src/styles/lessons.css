@@ -515,3 +515,8 @@
   border-color: #6a9fc9;
   color: #9fd0ff;
 }
+
+/* No clip for this text after all: keep the space so the text does not jump. */
+.lesson-speak.is-silent {
+  visibility: hidden;
+}

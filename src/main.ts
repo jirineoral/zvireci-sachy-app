@@ -20,7 +20,7 @@ import { DEFAULT_POSITION } from 'chess.js';
 import { buildCampaignDialog } from './ui/campaign-dialog';
 import { dropPieces, readPieceDropSetting, writePieceDropSetting, type Announcement } from './ui/piece-drop';
 import { initSounds, play, readSoundSetting, writeSoundSetting } from './sounds';
-import { initVoice, readSpeakSetting, stopSpeaking, writeSpeakSetting } from './lessons/voice';
+import { initVoice, loadVoiceList, preloadVoiceList, readSpeakSetting, stopSpeaking, voiceEnabled, writeSpeakSetting } from './lessons/voice';
 import { campaignStep, moveInOrder, readCampaign, recordCampaignGame, resetProgress, skipOpponent, writeCampaign, type CampaignState } from './campaign';
 import { DEFAULT_DIFFICULTY, campaignDifficulty, isDifficultyLevel, type Difficulty, type DifficultyLevel } from './difficulty';
 import { promptResume } from './ui/resume-dialog';
@@ -535,6 +535,7 @@ soundSelect.addEventListener('change', () => {
 // "Sova čte nahlas" (U1 pilot): pre-recorded narration from Cloudflare R2, shares the sound
 // effects' AudioContext/unlock (src/lessons/voice.ts) and the "Zvuky" gate.
 initVoice(() => readSoundSetting(safeLocalStorage()));
+preloadVoiceList(); // the clip list is not in this script: fetched quietly after the page has loaded
 const speakSelect = requireElement<HTMLSelectElement>(app, '.speak-setting');
 speakSelect.replaceChildren(new Option('zapnuto', 'on'), new Option('vypnuto', 'off'));
 speakSelect.value = readSpeakSetting(safeLocalStorage()) ? 'on' : 'off';
@@ -660,7 +661,10 @@ const courseMap = buildCourseMap({
     if (lessonPanel.current) lessonPanel.refreshTeacher();
   },
 });
-lessonsButton.addEventListener('click', () => courseMap.open());
+lessonsButton.addEventListener('click', () => {
+  if (voiceEnabled()) void loadVoiceList(); // in case the quiet preload has not run (or failed)
+  courseMap.open();
+});
 
 /** Hands the board to a lesson (asking first when a game would be thrown away). */
 async function openLesson(lesson: Lesson): Promise<void> {

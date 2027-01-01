@@ -21,6 +21,7 @@ const DIST = join(ROOT, 'dist');
 const TEMPLATE = join(ROOT, 'scripts/sw-template.js');
 const OUT = join(DIST, 'sw.js');
 const AUDIO_MANIFEST = join(ROOT, 'src/lessons/audio-manifest.json');
+const AUDIO_LIST_FILE = 'audio-manifest.json'; // the copy the app fetches, emitted by vite.config.ts
 
 // Average clip size per format, measured on R2 on 2026-12-19 (25 random clips: .ogg ~25.5 kB,
 // .m4a ~41.4 kB). Only used for the size shown on the "download for offline" button; the
@@ -58,11 +59,22 @@ function shouldPrecache(relPath) {
   if (relPath === 'index.html' || relPath === 'manifest.webmanifest' || relPath === 'compat.js') return true;
   if (relPath === 'soukromi.html' || relPath === 'THIRD-PARTY-NOTICES.txt') return true;
   if (relPath.startsWith('icons/')) return true;
+  if (relPath === AUDIO_LIST_FILE) return true; // without it no read-aloud button works offline
   if (relPath.startsWith('assets/') && (relPath.endsWith('.js') || relPath.endsWith('.css'))) return true;
   // The Stockfish *loader* is ~20 kB and needed before any search can start; the .wasm
   // next to it is several MB and is deliberately left to runtime caching (see below).
   if (relPath === 'engine/stockfish-19-lite-single.js') return true;
   return false;
+}
+
+function audioListUrl() {
+  const version = createHash('sha256').update(readFileSync(join(DIST, AUDIO_LIST_FILE))).digest('hex').slice(0, 12);
+  const url = `${AUDIO_LIST_FILE}?v=${version}`;
+  const assets = join(DIST, 'assets');
+  if (!readdirSync(assets).some((f) => f.endsWith('.js') && readFileSync(join(assets, f), 'utf-8').includes(url))) {
+    throw new Error(`build-sw: no script asks for ${url}`);
+  }
+  return url;
 }
 
 function walk(dir, base = dir, out = []) {
@@ -93,6 +105,7 @@ function hashFiles(relPaths) {
 function main() {
   const allFiles = walk(DIST);
   const precacheFiles = allFiles.filter(shouldPrecache).sort();
+  if (!precacheFiles.includes(AUDIO_LIST_FILE)) throw new Error(`build-sw: dist/${AUDIO_LIST_FILE} missing`);
   if (!precacheFiles.includes('index.html')) throw new Error('build-sw: dist/index.html missing - run vite build first');
 
   const { version, totalBytes } = hashFiles(precacheFiles);
@@ -106,7 +119,9 @@ function main() {
 
   // '/' is what an actual navigation requests; '/index.html' is the literal file. Both
   // point at the same bytes, so precache both under the URLs a request could plausibly use.
-  const urls = ['/', ...precacheFiles.map((p) => `/${p}`)];
+  // The read-aloud clip list is requested as `?v=<hash of its bytes>` (vite.config.ts), so that
+  // is the URL to precache it under. Fail the build if the app asks for anything else.
+  const urls = ['/', ...precacheFiles.map((p) => (p === AUDIO_LIST_FILE ? `/${audioListUrl()}` : `/${p}`))];
 
   // Read-aloud audio (src/lessons/audio-manifest.json -> src/lessons/audio-urls.ts). Its cache
   // is versioned by the clip list itself, never by the build: a deploy that does not touch the

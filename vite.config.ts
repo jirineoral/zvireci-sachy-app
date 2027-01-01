@@ -1,4 +1,6 @@
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 
 /** Build stamp for the footer / feedback form: short commit + its date, e.g. "1d80155 · 13. 9. 2026" (deterministic per commit). */
@@ -10,6 +12,38 @@ function buildStamp(): string {
   } catch {
     return 'dev';
   }
+}
+
+/**
+ * The read-aloud clip list (text -> clip hash, src/lessons/audio-manifest.json) as a file of its
+ * own instead of a part of the main script: `audio-manifest.json` in the site root, fetched by
+ * src/lessons/voice.ts as `audio-manifest.json?v=<hash of its bytes>`. The path stays the same
+ * across deploys on purpose (see voice.ts). scripts/build-sw.mjs computes the same hash from the
+ * built file to precache it under that URL.
+ */
+const AUDIO_LIST_FILE = 'audio-manifest.json';
+
+function audioList(): string {
+  const { voice, entries } = JSON.parse(readFileSync(new URL('./src/lessons/audio-manifest.json', import.meta.url), 'utf-8'));
+  return JSON.stringify({ voice, entries });
+}
+
+const audioListUrl = (source: string): string => `${AUDIO_LIST_FILE}?v=${createHash('sha256').update(source).digest('hex').slice(0, 12)}`;
+
+function audioListFile(source: string): Plugin {
+  return {
+    name: 'skm-audio-list',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: AUDIO_LIST_FILE, source });
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.split('?')[0] !== `${server.config.base}${AUDIO_LIST_FILE}`) return next();
+        res.setHeader('Content-Type', 'application/json');
+        res.end(audioList());
+      });
+    },
+  };
 }
 
 /**
@@ -88,15 +122,19 @@ function friendWs(mode: string): string {
   return 'wss://hra.zvirecisachy.cz';
 }
 
-export default defineConfig(({ mode }) => ({
-  // `--mode pages` = the public site build: Cloudflare Web Analytics beacon + its CSP entries.
-  plugins: [cspMeta(mode === 'pages', friendWs(mode))],
-  define: {
-    __FRIEND_WS__: JSON.stringify(friendWs(mode)),
-    __BUILD_STAMP__: JSON.stringify(buildStamp()),
-    __CF_BEACON_TOKEN__: JSON.stringify(mode === 'pages' ? CF_BEACON_TOKEN : ''),
-    // `--mode devsite` = the dev.zvirecisachy.cz build: banner in the footer, feedback link hidden
-    // (test builds must not mix into the pilot's feedback), otherwise identical.
-    __DEV_SITE__: JSON.stringify(mode === 'devsite'),
-  },
-}));
+export default defineConfig(({ mode }) => {
+  const list = audioList();
+  return {
+    // `--mode pages` = the public site build: Cloudflare Web Analytics beacon + its CSP entries.
+    plugins: [cspMeta(mode === 'pages', friendWs(mode)), audioListFile(list)],
+    define: {
+      __AUDIO_LIST__: JSON.stringify(audioListUrl(list)),
+      __FRIEND_WS__: JSON.stringify(friendWs(mode)),
+      __BUILD_STAMP__: JSON.stringify(buildStamp()),
+      __CF_BEACON_TOKEN__: JSON.stringify(mode === 'pages' ? CF_BEACON_TOKEN : ''),
+      // `--mode devsite` = the dev.zvirecisachy.cz build: banner in the footer, feedback link hidden
+      // (test builds must not mix into the pilot's feedback), otherwise identical.
+      __DEV_SITE__: JSON.stringify(mode === 'devsite'),
+    },
+  };
+});

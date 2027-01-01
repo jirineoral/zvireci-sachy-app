@@ -4,9 +4,13 @@
  * voice and text normalisation as the lesson-video pipeline — see `src/lessons/pronounce.ts`)
  * and served from the same Cloudflare R2 bucket/domain as the lesson videos
  * (https://videa.zvirecisachy.cz), under the `lesson-audio/` prefix — the binaries are never
- * committed to git (owner decision, 2026-09-28); only the small `audio-manifest.json` (text ->
- * content hash) is, imported straight into the bundle so it needs no runtime fetch and no CDN
- * invalidation of its own — a rebuild always ships the manifest that matches what was uploaded.
+ * committed to git (owner decision, 2026-09-28); only `audio-manifest.json` (text -> content
+ * hash) is. It is NOT part of the main script (most visitors never open a lesson): the build
+ * ships it as its own file (vite.config.ts) that `loadVoiceList()` fetches quietly after the app
+ * has loaded, or when a lesson first needs it. The service worker precaches it, so it works
+ * offline. Its URL is a fixed path plus `?v=<content hash>`: a rebuild changes the query (no
+ * stale cache), and a client left open over a deploy still gets the current list instead of a
+ * 404 (clips are content-addressed, so unchanged texts keep matching).
  *
  * Mirrors src/sounds.ts: `fetch()` + `decodeAudioData` (never an `<audio>` element, so the CSP
  * directive is `connect-src`, not `media-src`), the shared AudioContext that sounds.ts unlocks
@@ -18,7 +22,8 @@
  * hides once the fetch fails, exactly like any other failure.
  *
  * Only texts actually recorded (resolved with the "kuzlata" character — same default as the
- * video pipeline) have audio. `hasAudio` looks the *exact* text up in the manifest, so a child
+ * video pipeline) have audio. `hasAudio` looks the *exact* text up in the manifest (null = the
+ * list is not here yet), so a child
  * using a different piece set only hears the sentences whose wording does not depend on which
  * animal they picked; the ones that name it ("u tebe žabka …") stay silent and the button
  * hides, by design (see the README's note).
@@ -29,7 +34,6 @@
  * stopped, because `current` would already have been overwritten by the stale one.
  */
 import { getSharedAudioContext } from '../sounds';
-import manifestJson from './audio-manifest.json';
 import { clipUrl, isVoiceFormat, VOICE_FORMATS, type VoiceFormat } from './audio-urls';
 import { pronounce } from './pronounce';
 
@@ -81,7 +85,8 @@ function formatsToTry(): VoiceFormat[] {
 export async function detectVoiceFormat(): Promise<VoiceFormat | null> {
   const known = readVoiceFormat();
   if (known) return known;
-  const hash = MANIFEST.values().next().value;
+  if (!(await loadVoiceList())) return null;
+  const hash = manifest?.values().next().value;
   const Ctor =
     (window as unknown as { OfflineAudioContext?: typeof OfflineAudioContext }).OfflineAudioContext ??
     (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
@@ -126,13 +131,53 @@ export function writeSpeakSetting(storage: Storage | null, enabled: boolean): vo
   }
 }
 
-interface ManifestFile {
-  voice: string;
-  entries: Record<string, string>;
+/** text -> clip hash; null until `loadVoiceList()` has succeeded. */
+let manifest: ReadonlyMap<string, string> | null = null;
+let manifestLoading: Promise<boolean> | null = null;
+
+/** A stalled request must not keep every later tap waiting on it. */
+const LIST_TIMEOUT_MS = 20_000;
+
+async function fetchVoiceList(): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LIST_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}${__AUDIO_LIST__}`, { signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = (await res.json()) as { entries?: Record<string, string> };
+    if (!json.entries) throw new Error('no entries');
+    manifest = new Map(Object.entries(json.entries));
+    return true;
+  } catch (err) {
+    console.warn('Could not load the read-aloud list', err);
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-/** Bundled at build time (resolveJsonModule, tsconfig.json) — always present, no fetch, no "still loading" state. */
-const MANIFEST: ReadonlyMap<string, string> = new Map(Object.entries((manifestJson as ManifestFile).entries ?? {}));
+/** Fetches the clip list once. Never rejects; a failure is not remembered, so the next call tries again. */
+export function loadVoiceList(): Promise<boolean> {
+  if (manifest) return Promise.resolve(true);
+  manifestLoading ??= fetchVoiceList().finally(() => {
+    manifestLoading = null;
+  });
+  return manifestLoading;
+}
+
+/** Fetches the list quietly once the page has loaded and is idle, unless "Zvuky" is off. */
+export function preloadVoiceList(): void {
+  const load = (): void => {
+    if (voiceEnabled()) void loadVoiceList();
+  };
+  const whenIdle = (): void => {
+    // Safari has no requestIdleCallback.
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(load, { timeout: 5_000 });
+    else setTimeout(load, 1_500);
+  };
+  if (document.readyState === 'complete') whenIdle();
+  else window.addEventListener('load', whenIdle, { once: true });
+}
 
 interface VoiceState {
   enabled: () => boolean;
@@ -168,11 +213,12 @@ export function voiceEnabled(): boolean {
   }
 }
 
-/** Normalises `text` (same as the generator) and looks it up in the bundled manifest. */
-export function hasAudio(text: string): boolean {
+/** Normalises `text` (same as the generator) and looks it up in the list; null = the list is not loaded yet. */
+export function hasAudio(text: string): boolean | null {
   if (!text) return false;
+  if (!manifest) return null;
   try {
-    return MANIFEST.has(pronounce(text));
+    return manifest.has(pronounce(text));
   } catch {
     return false;
   }
@@ -180,7 +226,7 @@ export function hasAudio(text: string): boolean {
 
 function hashFor(text: string): string | null {
   try {
-    return MANIFEST.get(pronounce(text)) ?? null;
+    return manifest?.get(pronounce(text)) ?? null;
   } catch {
     return null;
   }
@@ -254,7 +300,10 @@ export function stopSpeaking(): void {
   state.current = null;
 }
 
-/** Plays `text`'s recorded audio if it exists, Zvuky is on and the page has been unlocked. Never throws. */
+/**
+ * Plays `text`'s recorded audio if it exists, Zvuky is on and the page has been unlocked. Called
+ * before the list is there, it waits for it (unless `stopSpeaking()` comes first). Never throws.
+ */
 export function speak(text: string): void {
   try {
     if (!state) return;
@@ -266,10 +315,13 @@ export function speak(text: string): void {
     // src/sounds.ts's play() — doing it after an `await` would be too late to count as "in the
     // gesture" and the clip would silently never play on iPhone.
     if (ctx.state !== 'running') void ctx.resume().catch(() => undefined);
-    const hash = hashFor(text);
-    if (!hash) return;
     const gen = state.generation;
-    void loadBuffer(hash).then((buffer) => {
+    const load = (): Promise<AudioBuffer | null> => {
+      const hash = hashFor(text);
+      return hash ? loadBuffer(hash) : Promise.resolve(null);
+    };
+    const pending = manifest ? load() : loadVoiceList().then((ok) => (ok && state?.generation === gen ? load() : null));
+    void pending.then((buffer) => {
       if (!buffer || !state || state.generation !== gen) return; // superseded by a later speak()/stopSpeaking()
       const liveCtx = getSharedAudioContext();
       if (!liveCtx || liveCtx !== ctx) return;

@@ -10,7 +10,7 @@
  *
  * Nothing here talks to the friend relay: the Kamarád test only opens and cancels the card.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { startPreview, launchBrowser, newPage } from './ui-harness.mjs';
 
 const tests = [];
@@ -1034,6 +1034,159 @@ test('mini-game: a tap on the board while the opponent thinks does not lose its 
   }, 'starting another lesson');
   await toMiniGame();
   await stays(() => page.click('.lesson-leave'), 'Konec lekcí');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+// ---- The read-aloud clip list is a file of its own (audio-manifest.json) ---------------------
+
+const LIST_ROUTE = '**/audio-manifest.json*';
+
+/** A quiet 0.37 s WAV: its length tells a played read-aloud clip apart from the sound effects. */
+const CLIP_SECONDS = 0.37;
+function clipWav() {
+  const rate = 8000;
+  const samples = Math.round(rate * CLIP_SECONDS);
+  const buf = Buffer.alloc(44 + samples * 2);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + samples * 2, 4);
+  buf.write('WAVEfmt ', 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20); // PCM
+  buf.writeUInt16LE(1, 22); // mono
+  buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(samples * 2, 40);
+  return buf;
+}
+
+/** A page that counts the read-aloud clips actually started; `listRoute` answers each list request. */
+async function voicePage(browser, url, listRoute, local = { 'skm.sounds': 'on', 'skm.speak': 'off' }) {
+  const opened = await newPage(browser, 'desktop', { local });
+  const { page } = opened;
+  await page.addInitScript((seconds) => {
+    window.__clipsStarted = 0;
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (Math.abs((this.buffer?.duration ?? 0) - seconds) < 0.01) window.__clipsStarted++;
+      return start.apply(this, args);
+    };
+  }, CLIP_SECONDS);
+  const clipRequests = [];
+  await page.route('https://videa.zvirecisachy.cz/lesson-audio/**', (route) => {
+    clipRequests.push(route.request().url());
+    return route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, body: clipWav() });
+  });
+  const listRequests = [];
+  await page.route(LIST_ROUTE, (route) => {
+    listRequests.push(route.request().url());
+    return listRoute(route);
+  });
+  await load(page, url);
+  return { ...opened, clipRequests, listRequests };
+}
+
+const clipsStarted = (page) => page.evaluate(() => window.__clipsStarted);
+
+/** A list request that stays unanswered until `release()`: a slow mobile connection. */
+function heldList() {
+  let release;
+  const released = new Promise((resolve) => (release = resolve));
+  return { release, route: (route) => released.then(() => route.continue()) };
+}
+
+test('read-aloud list: not part of the script, not fetched with Zvuky off', async ({ browser, url }) => {
+  const dist = new URL('../dist/', import.meta.url);
+  const scripts = readdirSync(new URL('assets/', dist)).filter((f) => f.endsWith('.js')).map((f) => readFileSync(new URL(`assets/${f}`, dist), 'utf8'));
+  const inScript = Object.values(clips).filter((hash) => scripts.some((js) => js.includes(hash)));
+  assert(inScript.length === 0, `${inScript.length} clip hashes are in the scripts`);
+  const shipped = JSON.parse(readFileSync(new URL('audio-manifest.json', dist), 'utf8')).entries;
+  assert(JSON.stringify(shipped) === JSON.stringify(clips), 'dist/audio-manifest.json differs from src/lessons/audio-manifest.json');
+
+  const { page, context, errors, listRequests } = await voicePage(browser, url, (route) => route.continue(), { 'skm.sounds': 'off' });
+  await page.waitForTimeout(2000);
+  await startLesson(page, 'Věž');
+  await page.waitForTimeout(300);
+  assert(listRequests.length === 0, 'the list was fetched although Zvuky is off');
+  assert(await page.locator('.lesson-speak').isHidden(), 'a 🔊 button with Zvuky off');
+  await context.close();
+  const on = await voicePage(browser, url, (route) => route.continue());
+  await on.page.waitForTimeout(2500);
+  assert(on.listRequests.length === 1 && /\/audio-manifest\.json\?v=[0-9a-f]{12}$/.test(on.listRequests[0]), `quiet load after the page: ${on.listRequests}`);
+  assert(errors.concat(on.errors).length === 0, `page errors: ${errors.concat(on.errors).join(' | ')}`);
+  await on.context.close();
+});
+
+test('read-aloud list: on a slow network the button is there at once and the first press plays when the list arrives', async ({ browser, url }) => {
+  const held = heldList();
+  const { page, context, errors, clipRequests, listRequests } = await voicePage(browser, url, held.route);
+  await startLesson(page, 'Věž');
+  await page.waitForSelector('.lesson-speak:not([hidden])', { timeout: 2000 });
+  const box = () => page.evaluate(() => JSON.stringify(['.lesson-text', '.lesson-speak', '.lesson-bubble'].map((s) => document.querySelector(s).getBoundingClientRect())));
+  const before = await box();
+  await page.click('.lesson-speak');
+  await page.waitForTimeout(700);
+  assert(clipRequests.length === 0 && (await clipsStarted(page)) === 0, 'something was read without the list');
+  held.release();
+  await page.waitForFunction(() => window.__clipsStarted === 1, null, { timeout: 10000 });
+  const text = await page.textContent('.lesson-text');
+  assert(clips[text] !== undefined && clipRequests.length === 1 && clipRequests[0].endsWith(`/${clips[text]}.ogg`), `wrong clip: ${clipRequests} for "${text}"`);
+  assert(listRequests.length === 1, `the list was requested ${listRequests.length} times`);
+  assert((await box()) === before, 'the layout moved when the list arrived');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('read-aloud list: a press is forgotten when the step changes before the list arrives', async ({ browser, url }) => {
+  const held = heldList();
+  const { page, context, errors, clipRequests } = await voicePage(browser, url, held.route);
+  await startLesson(page, 'Věž');
+  await page.click('.lesson-speak');
+  await page.click('.lesson-next');
+  held.release();
+  await page.waitForTimeout(1000);
+  assert(clipRequests.length === 0 && (await clipsStarted(page)) === 0, 'the previous step was read');
+  await page.click('.lesson-speak');
+  await page.waitForFunction(() => window.__clipsStarted === 1, null, { timeout: 10000 });
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('read-aloud list: a text without a clip keeps the button\'s place, invisible', async ({ browser, url }) => {
+  let release;
+  const released = new Promise((resolve) => (release = resolve));
+  const { page, context, errors } = await voicePage(browser, url, (route) => released.then(() => route.fulfill({ json: { voice: 'x', entries: {} } })));
+  await startLesson(page, 'Věž');
+  await page.waitForSelector('.lesson-speak:not([hidden])');
+  const width = () => page.evaluate(() => document.querySelector('.lesson-text').getBoundingClientRect().width);
+  const before = await width();
+  release();
+  await page.waitForSelector('.lesson-speak.is-silent', { state: 'attached' });
+  assert(!(await page.locator('.lesson-speak').isVisible()) && (await width()) === before, 'the text moved or the button is still visible');
+  await page.click('.lesson-next');
+  await page.waitForSelector('.lesson-speak', { state: 'hidden' });
+  assert((await page.locator('.lesson-speak').getAttribute('hidden')) !== null, 'the next step still keeps a place for the button');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('read-aloud list: a failed download leaves the lesson running and the next press gets it', async ({ browser, url }) => {
+  let down = true;
+  const { page, context, errors, clipRequests, listRequests } = await voicePage(browser, url, (route) => (down ? route.abort() : route.continue()));
+  await startLesson(page, 'Věž');
+  await page.waitForSelector('.lesson-speak:not([hidden])');
+  await page.click('.lesson-speak');
+  await page.click('.lesson-next');
+  assert(/^Krok 2 /.test(await page.textContent('.lesson-step')), 'the lesson did not go on');
+  await page.click('.lesson-speak');
+  await page.waitForTimeout(500);
+  assert(listRequests.length >= 2 && clipRequests.length === 0, `requests: list ${listRequests.length}, clips ${clipRequests.length}`);
+  down = false;
+  await page.click('.lesson-speak');
+  await page.waitForFunction(() => window.__clipsStarted === 1, null, { timeout: 10000 });
   assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
   await context.close();
 });

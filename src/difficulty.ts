@@ -40,12 +40,12 @@ export const DIFFICULTIES: readonly Difficulty[] = [
   { level: 5, label: '5 · Ropucha', options: { skillLevel: 3 }, limits: { depth: 3, movetimeMs: 700 }, topMoves: 1, topWindowCp: 0 },
   { level: 6, label: '6 · Žabí král', options: { skillLevel: 6 }, limits: { depth: 5, movetimeMs: 1000 }, topMoves: 1, topWindowCp: 0 },
   // Pilot feedback (P2): adults beat level 6 at once. Level 7 is the engine at full strength
-  // for adults and strong juniors; the children's ladder 1–6 and the campaign (interpolated
-  // over 1–6) are unchanged. The label is the same for every character.
+  // for adults and strong juniors; the children's ladder 1–6 and the campaign
+  // (level 1 to level 6) stay below it. The label is the same for every character.
   { level: 7, label: '7 · Velmistr', options: { skillLevel: 20 }, limits: { depth: 14, movetimeMs: 1500 }, topMoves: 1, topWindowCp: 0 },
 ];
 
-/** The campaign interpolates over the children's ladder only. */
+/** The campaign spans the children's ladder only. */
 export const CAMPAIGN_MAX_LEVEL = 6;
 
 export const DEFAULT_DIFFICULTY: DifficultyLevel = 3;
@@ -60,44 +60,58 @@ export function isDifficultyLevel(value: number): value is DifficultyLevel {
   return DIFFICULTIES.some((d) => d.level === value);
 }
 
-/**
- * The campaign's own level 3. Level 3 of the menu was made stronger on 2026-12-31 so that it
- * beats level 2; with this one the opponents around it (8th and 9th of 18) are not noticeably harder than
- * they were with Stockfish 18. Slightly weaker than the old level 3, because skill 1 is
- * reached only on the way to level 4.
- */
-const CAMPAIGN_LEVEL_3: Pick<Difficulty, 'options' | 'limits'> = { options: { skillLevel: 0, multiPv: 5 }, limits: { depth: 1, movetimeMs: 400 } };
+/** How one campaign opponent plays. */
+type CampaignRow = Pick<Difficulty, 'options' | 'limits' | 'topMoves' | 'topWindowCp'>;
 
-/** Skill Level picks among at least this many lines, whatever MultiPV says (Stockfish). */
-const SKILL_MIN_LINES = 4;
+/** Draws the move among the best `topMoves` lines of a depth 1 search (like levels 1 and 2). */
+const drawn = (topMoves: number, topWindowCp: number, movetimeMs: number): CampaignRow =>
+  ({ options: { skillLevel: 0, multiPv: topMoves }, limits: { depth: 1, movetimeMs }, topMoves, topWindowCp });
 
-function campaignLevel(level: DifficultyLevel): Difficulty {
-  return level === 3 ? { ...difficulty(3), ...CAMPAIGN_LEVEL_3 } : difficulty(level);
-}
+/** Stockfish's own Skill Level (like levels 3 to 6). It picks among 4 lines; `lines` = 5 makes it a little weaker. */
+const skilled = (skillLevel: number, depth: number, movetimeMs: number, lines?: number): CampaignRow =>
+  ({ options: lines ? { skillLevel, multiPv: lines } : { skillLevel }, limits: { depth, movetimeMs }, topMoves: 1, topWindowCp: 0 });
 
 /**
- * A point on the ladder between two levels (campaign, Phase 11): `x` in [1, 6], the
- * numbers linearly interpolated between the neighbouring levels and rounded. `x = 3.5`
- * plays between "Žabka" and "Skokan"; whole numbers reproduce the table, except level 3
- * (`CAMPAIGN_LEVEL_3`).
+ * The campaign's opponents, weakest first; the first is level 1 and the last is level 6.
+ * They have their own table because numbers interpolated between the menu levels do not give
+ * a strength between them: the eighth opponent lost to the seventh, and the twelfth and the
+ * fifteenth were the same as the one before (2027-01-01, progress.md). Set by matches with
+ * Stockfish 19; check every change with `scripts/match-engines.mjs --mode climb`.
  */
-export function interpolateDifficulty(x: number): Difficulty {
+const CAMPAIGN: readonly CampaignRow[] = [
+  difficulty(1),
+  drawn(9, 269, 300),
+  drawn(8, 228, 300),
+  drawn(7, 205, 300),
+  drawn(6, 186, 300),
+  drawn(6, 160, 350),
+  drawn(5, 140, 350),
+  drawn(5, 105, 400),
+  drawn(4, 90, 400),
+  drawn(4, 60, 450),
+  drawn(3, 35, 500),
+  skilled(2, 3, 550),
+  skilled(3, 3, 600),
+  skilled(4, 3, 650),
+  skilled(5, 4, 750, 5),
+  skilled(5, 4, 800),
+  skilled(6, 5, 900, 5),
+  difficulty(6),
+];
+
+/**
+ * The campaign's strength at ladder point `x` in [1, 6] (Phase 11): the nearest row of
+ * `CAMPAIGN`. With 18 opponents every one gets its own row.
+ */
+export function campaignDifficulty(x: number): Difficulty {
   const clamped = Math.min(CAMPAIGN_MAX_LEVEL, Math.max(1, Number.isFinite(x) ? x : DEFAULT_DIFFICULTY));
-  const lo = campaignLevel(Math.floor(clamped) as DifficultyLevel);
-  const hi = campaignLevel(Math.ceil(clamped) as DifficultyLevel);
-  const t = clamped - Math.floor(clamped);
-  const lerp = (a: number, b: number): number => Math.round(a + (b - a) * t);
-  const topMoves = lerp(lo.topMoves, hi.topMoves);
-  const options: EngineOptions = { skillLevel: lerp(lo.options.skillLevel, hi.options.skillLevel) };
-  const skillLines = lerp(lo.options.multiPv ?? SKILL_MIN_LINES, hi.options.multiPv ?? SKILL_MIN_LINES);
-  if (topMoves > 1) options.multiPv = topMoves;
-  else if (skillLines > SKILL_MIN_LINES) options.multiPv = skillLines;
+  const row = CAMPAIGN[Math.round(((clamped - 1) / (CAMPAIGN_MAX_LEVEL - 1)) * (CAMPAIGN.length - 1))];
   return {
     level: Math.round(clamped) as DifficultyLevel,
     label: `Kampaň (${decimal(clamped, 1)})`,
-    options,
-    limits: { depth: lerp(lo.limits.depth, hi.limits.depth), movetimeMs: lerp(lo.limits.movetimeMs, hi.limits.movetimeMs) },
-    topMoves,
-    topWindowCp: lerp(lo.topWindowCp, hi.topWindowCp),
+    options: row.options,
+    limits: row.limits,
+    topMoves: row.topMoves,
+    topWindowCp: row.topWindowCp,
   };
 }

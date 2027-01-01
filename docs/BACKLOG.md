@@ -263,7 +263,7 @@ detail).
 **Impact on `Bilance` and the campaign.** `Bilance` (Phase 14) keys the child's win/loss
 record by level number; adding levels above 7 only adds new, empty rows — it does not
 disturb the existing 1–7 records. The campaign's interpolation
-(`interpolateDifficulty`, `CAMPAIGN_MAX_LEVEL = 6`) already stops at level 6 and would be
+(`campaignDifficulty`, `CAMPAIGN_MAX_LEVEL = 6`) already stops at level 6 and would be
 untouched. The one real risk is honesty: an `UCI_Elo`-targeted level *sounds* like a
 measured rating (which is exactly what R1 rejected doing for the existing ladder, on the
 grounds that inventing a number for a tournament-playing child is worse than showing none).

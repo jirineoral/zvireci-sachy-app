@@ -15,11 +15,14 @@
  *   --mode ladder     level N+1 against level N, both on --new with src/difficulty.ts
  *   --mode cross      --new level N and --old level N, each against --old level N+1 (level 6: N-1)
  *   --mode campaign   --levels takes ladder points (1.5,2.5): the campaign opponent of --new
- *                     (interpolateDifficulty) against the same point of BASELINE_18 on --old
+ *                     (campaignDifficulty) against the same point of BASELINE_18 on --old
+ *   --mode climb      --levels takes campaign opponents (2-18 by default): opponent N against N-1, as the
+ *                     campaign of 18 plays them now (campaignDifficulty), both on --new
+ *   --mode pairs      --pairs <file>: JSON list of [a, b], each {"label":"…","settings":{…}}, both on --new
  *   --mode quality    centipawn loss of the moves of --new and --old level N, same positions
  *                     (--games = positions; the judge is the full build of --old, depth 11)
  *   --levels 1,2      default 1-6            --games 400     per level, rounded up to pairs
- *   --set tune|verify which openings         --procs 10      worker processes (at most 10)
+ *   --set tune|verify which openings         --procs 10      worker processes (at most 18)
  *   --skip 0          leave out the first N openings of the set (for a second, fresh verification)
  *   --try '{"skillLevel":0,"depth":1,"topMoves":8,"topWindowCp":300}'  override the --new level
  *                     (--mode ladder: level N+1; --try-lower overrides level N there)
@@ -35,7 +38,7 @@
  */
 import './ts-hooks.mjs';
 import { fork } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { setPriority, constants } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -43,7 +46,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Chess } from 'chess.js';
 
-const { DIFFICULTIES, interpolateDifficulty } = await import('../src/difficulty.ts');
+const { DIFFICULTIES, campaignDifficulty } = await import('../src/difficulty.ts');
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const MAX_PLIES = 400;
@@ -58,9 +61,12 @@ const BASELINE_18 = {
   6: { skillLevel: 6, depth: 6, movetimeMs: 1000, topMoves: 1, topWindowCp: 0 },
 };
 const flatten = (d) => ({ skillLevel: d.options.skillLevel, multiPv: d.options.multiPv, ...d.limits, topMoves: d.topMoves, topWindowCp: d.topWindowCp });
+/** Opponent 1 to 18 of the campaign, as src/campaign.ts places them. */
+const OPPONENTS = 18;
+const opponentAt = (n) => flatten(campaignDifficulty(1 + (5 * (n - 1)) / (OPPONENTS - 1)));
 const CURRENT = Object.fromEntries(DIFFICULTIES.map((d) => [d.level, flatten(d)]));
 
-/** interpolateDifficulty over BASELINE_18. */
+/** The campaign of 18: BASELINE_18 linearly interpolated, as src/difficulty.ts did it then. */
 function baselineAt(x) {
   const lo = BASELINE_18[Math.floor(x)];
   const hi = BASELINE_18[Math.ceil(x)];
@@ -146,6 +152,9 @@ function setOptions(engine, skillLevel, multiPv) {
   engine.send(`setoption name MultiPV value ${multiPv}`);
 }
 
+/** Searches so far and those that took 90 % of their `movetime` or more: there the clock (the load of the PC) decides, not the depth. */
+const searches = { all: 0, timed: 0 };
+
 async function chooseMove(engine, s, fen, rnd, feedback) {
   if (feedback) {
     // The app judges the child's move with the same worker (src/game-controller.ts, runAnalysis).
@@ -156,6 +165,7 @@ async function chooseMove(engine, s, fen, rnd, feedback) {
   setOptions(engine, s.skillLevel, s.multiPv ?? (s.topMoves > 1 ? s.topMoves : 1));
   engine.send(`position fen ${fen}`);
   const lines = new Map();
+  const startedAt = performance.now();
   const best = await engine.ask(`go depth ${s.depth} movetime ${s.movetimeMs}`, 'bestmove', (line) => {
     if (s.topMoves <= 1 || !line.startsWith('info ')) return;
     const m = / multipv (\d+) .*?score (cp|mate) (-?\d+).*? pv (\S+)/.exec(line);
@@ -163,6 +173,8 @@ async function chooseMove(engine, s, fen, rnd, feedback) {
     const v = Number(m[3]);
     lines.set(Number(m[1]), { score: m[2] === 'cp' ? v : v > 0 ? 10000 - v : -10000 - v, move: m[4] });
   });
+  searches.all++;
+  if (performance.now() - startedAt >= 0.9 * s.movetimeMs) searches.timed++;
   if (s.topMoves <= 1 || lines.size === 0) return best.split(/\s+/)[1];
   const sorted = [...lines.entries()].sort((a, b) => a[0] - b[0]).map(([, l]) => l);
   const candidates = sorted.filter((l) => sorted[0].score - l.score <= s.topWindowCp);
@@ -240,7 +252,8 @@ async function worker() {
       for (const aIsWhite of [true, false]) {
         scores.push(await playGame(a, b, fen, aIsWhite, random(`moves/${job.set}/${job.index}/${aIsWhite}`), job.feedback));
       }
-      process.send({ scores, names: [a.engine.name, b.engine.name] });
+      process.send({ scores, names: [a.engine.name, b.engine.name], searches: { ...searches } });
+      searches.all = searches.timed = 0;
     } catch (err) {
       console.error(err);
       process.exit(1);
@@ -254,7 +267,7 @@ async function main() {
   const { values: opt } = parseArgs({
     options: {
       old: { type: 'string' }, new: { type: 'string' }, mode: { type: 'string', default: 'versions' },
-      levels: { type: 'string', default: '1,2,3,4,5,6' }, games: { type: 'string', default: '400' },
+      levels: { type: 'string' }, pairs: { type: 'string' }, games: { type: 'string', default: '400' },
       set: { type: 'string', default: 'tune' }, procs: { type: 'string', default: '10' },
       skip: { type: 'string', default: '0' },
       try: { type: 'string' }, 'try-lower': { type: 'string' }, feedback: { type: 'boolean', default: false }, until: { type: 'string' }, json: { type: 'string' },
@@ -272,12 +285,22 @@ async function main() {
   if (opt.feedback && !feedback) throw new Error('src/feedback.ts exports no ANALYSIS limits');
 
   const matches = [];
-  for (const level of opt.levels.split(',').map(Number)) {
+  if (opt.mode === 'pairs') {
+    for (const pair of JSON.parse(readFileSync(opt.pairs, 'utf8'))) matches.push(pair.map((side) => ({ ...side, dir: newDir })));
+  }
+  const climbers = Array.from({ length: OPPONENTS - 1 }, (_, i) => i + 2);
+  const levels = opt.levels ? opt.levels.split(',').map(Number) : opt.mode === 'climb' ? climbers : [1, 2, 3, 4, 5, 6];
+  for (const level of opt.mode === 'pairs' ? [] : levels) {
+    if (opt.mode === 'climb') {
+      if (!climbers.includes(level)) throw new Error(`--mode climb: no opponent ${level} with one before it`);
+      matches.push([level, level - 1].map((n) => ({ label: `opponent ${n}`, dir: newDir, settings: opponentAt(n) })));
+      continue;
+    }
     const now = { label: `new L${level}`, dir: newDir, settings: newSettings(level) };
     const before = { label: `old L${level}`, dir: oldDir, settings: BASELINE_18[level] };
     if (opt.mode === 'versions' || opt.mode === 'quality') matches.push([now, before]);
     else if (opt.mode === 'campaign') {
-      matches.push([{ ...now, label: `new x${level}`, settings: flatten(interpolateDifficulty(level)) }, { ...before, label: `old x${level}`, settings: baselineAt(level) }]);
+      matches.push([{ ...now, label: `new x${level}`, settings: flatten(campaignDifficulty(level)) }, { ...before, label: `old x${level}`, settings: baselineAt(level) }]);
     } else if (opt.mode === 'ladder') {
       if (CURRENT[level + 1]) matches.push([{ label: `new L${level + 1}`, dir: newDir, settings: newSettings(level + 1) }, { ...now, settings: override(level, opt['try-lower']) }]);
     } else if (opt.mode === 'cross') {
@@ -295,7 +318,7 @@ async function main() {
     stopAt = t.getTime();
   }
 
-  const count = Math.min(10, Math.max(1, Number(opt.procs)), pairs);
+  const count = Math.min(18, Math.max(1, Number(opt.procs)), pairs);
   const workers = Array.from({ length: count }, () => {
     const child = fork(fileURLToPath(import.meta.url), ['--worker'], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
     setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
@@ -306,6 +329,7 @@ async function main() {
       const startedAt = Date.now();
       let next = 0;
       let names = [];
+      const searched = { all: 0, timed: 0 };
       const results = [];
       await Promise.all(
         workers.map(
@@ -321,6 +345,8 @@ async function main() {
               const onMessage = (r) => {
                 if (r.scores) results.push(r.scores);
                 names = r.names;
+                searched.all += r.searches?.all ?? 0;
+                searched.timed += r.searches?.timed ?? 0;
                 give();
               };
               const onExit = (code) => fail(new Error(`worker ended with ${code}`));
@@ -351,9 +377,9 @@ async function main() {
         mode: opt.mode, set: opt.set, skip: Number(opt.skip), feedback: opt.feedback, a: a.label, b: b.label, engines: names, settings: a.settings, rival: b.settings,
         games: flat.length, missing: pairs * 2 - flat.length,
         w: flat.filter((x) => x === 1).length, d: flat.filter((x) => x === 0.5).length, l: flat.filter((x) => x === 0).length,
-        score: +(mean * 100).toFixed(1), ci95: +(196 * se).toFixed(1), seconds: Math.round((Date.now() - startedAt) / 1000),
+        searches: searched.all, timed: searched.timed, score: +(mean * 100).toFixed(1), ci95: +(196 * se).toFixed(1), seconds: Math.round((Date.now() - startedAt) / 1000),
       };
-      console.log(`${opt.set} ${names[0]} ${a.label} vs ${names[1]} ${b.label}: ${row.score} % ±${row.ci95} (${row.games} games, +${row.w} =${row.d} -${row.l}${row.missing ? `, ${row.missing} missing` : ''}, ${row.seconds} s) ${JSON.stringify(a.settings)}`);
+      console.log(`${opt.set} ${names[0]} ${a.label} vs ${names[1]} ${b.label}: ${row.score} % ±${row.ci95} (${row.games} games, +${row.w} =${row.d} -${row.l}${row.missing ? `, ${row.missing} missing` : ''}, ${row.seconds} s, ${row.timed} of ${row.searches} searches cut by time) ${JSON.stringify(a.settings)}`);
       if (opt.json) appendFileSync(opt.json, `${JSON.stringify(row)}\n`);
     }
   } finally {

@@ -22,7 +22,7 @@ import { dropPieces, readPieceDropSetting, writePieceDropSetting, type Announcem
 import { initSounds, play, readSoundSetting, writeSoundSetting } from './sounds';
 import { initVoice, readSpeakSetting, stopSpeaking, writeSpeakSetting } from './lessons/voice';
 import { campaignStep, moveInOrder, readCampaign, recordCampaignGame, resetProgress, skipOpponent, writeCampaign, type CampaignState } from './campaign';
-import { DEFAULT_DIFFICULTY, interpolateDifficulty, isDifficultyLevel, type Difficulty, type DifficultyLevel } from './difficulty';
+import { DEFAULT_DIFFICULTY, campaignDifficulty, isDifficultyLevel, type Difficulty, type DifficultyLevel } from './difficulty';
 import { promptResume } from './ui/resume-dialog';
 import { readSavedGame, writeSavedGame, type SavedGame } from './saved-game';
 import { createIntro, readIntroSetting, shownThisSession, writeIntroSetting } from './intro/intro';
@@ -1024,7 +1024,7 @@ function wireCampaign(manager: PieceSetManager, rerenderSelects: () => void): vo
   /** Sets the engine strength of the step `opponentId` occupies; false when it is not an opponent. */
   const strengthOf = (opponentId: string): Difficulty | null => {
     const step = campaignStep(state, manager.allAnimals, manager.campaignPlayer, opponentId);
-    return step ? interpolateDifficulty(step.x) : null;
+    return step ? campaignDifficulty(step.x) : null;
   };
   const applyStrength = (opponentId: string): boolean => {
     const d = strengthOf(opponentId);

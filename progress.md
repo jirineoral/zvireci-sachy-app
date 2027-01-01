@@ -1,3 +1,48 @@
+# Campaign: every opponent stronger than the one before, 2027-01-01 (branch `burner/kampan-propad-0101`): NOT merged, NOT deployed
+
+The eighth to tenth opponents were weaker than the seventh, because numbers interpolated between two menu levels do not
+give a strength between them. The campaign has its own table now, `CAMPAIGN` in `src/difficulty.ts` (18 rows; the first is
+level 1, the last level 6). `interpolateDifficulty` and `CAMPAIGN_LEVEL_3` are gone. The menu levels, the texts and the
+stored progress (`skm.campaign`: order, defeated, skipped, losses) are untouched.
+
+**Verification:** opponent N against N−1, 1000 games each, `--mode climb --set verify --skip 30000` (openings not used for
+tuning or in earlier runs). Score = wins + ½ draws, ± 95 %. Before = the old settings, 128 games each on tuning openings.
+
+| Opponent | setting | score | before |
+|---|---|---|---|
+| 2 | best 9 within 269 cp | 62.3 ± 2.8 % | 60.5 ± 8.6 % |
+| 3 | best 8 within 228 cp | 64.7 ± 2.6 % | 66.8 ± 7.8 % |
+| 4 | best 7 within 205 cp | 59.7 ± 2.7 % | 65.2 ± 7.1 % |
+| 5 | best 6 within 186 cp | 59.7 ± 2.6 % | 66.8 ± 7.9 % |
+| 6 | best 6 within 160 cp | 56.4 ± 2.6 % | 62.1 ± 7.1 % |
+| 7 | best 5 within 140 cp | 61.6 ± 2.6 % | 68.8 ± 5.1 % |
+| 8 | best 5 within 105 cp | 57.6 ± 2.6 % | **10.5 ± 4.2 %** |
+| 9 | best 4 within 90 cp | 57.3 ± 2.5 % | 55.5 ± 7.8 % |
+| 10 | best 4 within 60 cp | 58.5 ± 2.4 % | 64.1 ± 7.5 % |
+| 11 | best 3 within 35 cp | 58.7 ± 2.3 % | 56.3 ± 7.3 % |
+| 12 | skill 2 depth 3 | 54.8 ± 2.3 % | 48.4 ± 6.7 % (same settings as 11) |
+| 13 | skill 3 depth 3 | 60.0 ± 2.6 % | 80.9 ± 5.9 % |
+| 14 | skill 4 depth 3 | 56.0 ± 2.8 % | 73.0 ± 8.1 % |
+| 15 | skill 5 depth 4, 5 lines | 57.9 ± 2.7 % | 39.8 ± 7.8 % (same settings as 14) |
+| 16 | skill 5 depth 4 | 58.0 ± 2.7 % | 71.9 ± 7.1 % |
+| 17 | skill 6 depth 5, 5 lines | 58.7 ± 2.6 % | 54.7 ± 8.2 % |
+| 18 | level 6 | 61.4 ± 2.5 % | 65.6 ± 7.1 % |
+
+- All 17 lower bounds are above 50 %.
+- **First third not harder:** opponents 1–3 play as before. 4, 5 and 6 are easier than before: 41.1 ± 2.7, 33.9 ± 2.5 and
+  25.1 ± 2.1 % against their old selves (1000 games each, `--skip 31000`). The steps had to be spread over the whole
+  campaign; 5 is the old 4, 7 the old 5, 9 the old 6 (the thinking time differs, the depth ends the search first).
+- **From the eighth on the opponents are stronger than before,** as they have to be to pass the seventh. Up to the tenth nobody is
+  stronger than the old seventh: the new 10 scores 40.1 ± 2.3 % against it. Tuning estimate of the change: 8th to 12th about
+  +135 to +200 Elo, 13th to 17th about +35 to +110.
+- Load of the PC: 14 workers, other work running. At most 0.31 % of the searches in a match reached 90 % of their
+  time limit, so depth decides, not the clock. The script prints this count now.
+- New in `scripts/match-engines.mjs`: `--mode climb`, `--mode pairs`, up to 18 workers. New `npm run test:campaign`.
+- Tests: `tsc --noEmit`, `test:campaign` (new), `test:lessons` 189, `test:seasons` 328, `test:saved-game` 8, `check:endgames` 81,
+  `test:ui` 36 + 5 and `test:offline` (after `build:pages`): all passed. The repo has no `npm test` and no lint.
+- Not verified: children playing, real phones, move feedback on (off by default), a whole campaign game in the browser.
+  A campaign with another number of opponents takes the nearest row, so more than 18 would repeat some.
+
 # Stockfish 18.0.8 → 19.0.2, levels re-tuned 2026-12-31 (branch `burner/stockfish19-1231`): TAKEN, merged and deployed 2027-01-01
 
 **First reply on a 4 Mbit/s link, start of the page to the engine's first move: 8.3 s instead of 22.6 s** (median of 6 / 3
@@ -40,7 +85,7 @@ Score = wins + ½ draws, ± 95 %.
 - ± 2.1–3.0 for the others; opponents 1 and 18 are levels 1 and 6. The campaign has its own level 3 (`CAMPAIGN_LEVEL_3` in
   `src/difficulty.ts`: skill 0, MultiPV 5), so the stronger level 3 does not reach it. The first try (skill 1) left the ninth at 59.5 ± 1.4 %.
 - The seventh is clearly easier than today: with 18 it was a spike, stronger than level 3. Left as it is.
-- **Open, older than 19 (review, 300–400 games each): the campaign dips after the seventh opponent**, although it promises ever stronger ones.
+- **Fixed 2027-01-01, see the section above. Older than 19 (review, 300–400 games each): the campaign dips after the seventh opponent**, although it promises ever stronger ones.
   With 19 the 8th scores 14.8 % against the 7th, 19.4 % against the 6th; the 10th 23.7 % against the 7th. With 18 it was worse (0.8, 22.3, 6.2 %).
 
 ## Tests and what is not verified

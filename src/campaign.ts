@@ -2,7 +2,7 @@
  * Campaign (Phase 11 / R8): beat every character of the library, one after another, in an
  * order the player controls. The opponents are the library minus the player's own
  * character; step `i` of `n` plays at ladder point `1 + 5·i/(n−1)` (see
- * `interpolateDifficulty`). Progress lives in `localStorage` and is keyed by character id,
+ * `campaignDifficulty`). Progress lives in `localStorage` and is keyed by character id,
  * so the player may switch their own character mid-campaign. Whether the campaign is
  * currently *active* is session state owned by `main.ts`, not stored here.
  */

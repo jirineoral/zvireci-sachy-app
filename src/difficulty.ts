@@ -6,8 +6,8 @@
  * piece is still saved when every alternative loses it — but varies its play and misses
  * the finer points. This replaced "a share of uniformly random legal moves" (Phase 4),
  * which read as oblivious rather than weak: quiet pawn pushes while a rook hangs (MVP
- * release, 2026-09-13, docs/phase-7-plan.md M5). This table is the single place to change
- * the numbers.
+ * release, 2026-09-13, docs/phase-7-plan.md M5). `DIFFICULTIES` is the single place to change
+ * the numbers of the menu levels, `CAMPAIGN` those of the campaign opponents.
  *
  * Levels 1–6 belong to the engine version: they were set by matches so that Stockfish 19
  * plays about as strongly as Stockfish 18 did with the previous numbers (2026-12-31,

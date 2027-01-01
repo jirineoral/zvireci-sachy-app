@@ -287,9 +287,9 @@ pozice` jumps to the next one in its type.
 ## Campaign
 
 `Kampaň` lines up every character of the library except your own (18 opponents) in an
-order you can rearrange, from žížaly to člověk as the final boss. Each step plays at a
-point on the 1–6 ladder interpolated over the campaign (`interpolateDifficulty` in
-`src/difficulty.ts`), so the strength rises with every opponent instead of in six jumps.
+order you can rearrange, from žížaly to člověk as the final boss. Every step has
+its own strength between level 1 and level 6 (the `CAMPAIGN` table behind `campaignDifficulty`
+in `src/difficulty.ts`, set by matches), so each opponent is stronger than the one before.
 A win colours the opponent in; a loss costs nothing, and after three failed attempts an
 opponent can be skipped. Progress and order live in the browser (`skm.campaign`).
 
@@ -313,7 +313,7 @@ signatures only, never SVG) and re-encoded through a canvas before they reach th
 Seven levels (`src/difficulty.ts`): Stockfish with a Skill Level and a depth cap; the two
 weakest levels draw their move at random among the engine's best few candidates so they
 play weakly but coherently. Levels 1–6 are the children's ladder (named after the player's
-character; the campaign interpolates over them); level 7 `Velmistr` is the engine at full
+character; the campaign goes from level 1 to level 6 in 18 steps of its own); level 7 `Velmistr` is the engine at full
 strength for adults, added after the pilot's first hour. The levels were tuned by a tournament-playing child and an
 adult club-level player — feedback on whether the lower levels suit a real beginner is
 especially welcome.

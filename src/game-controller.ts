@@ -175,7 +175,7 @@ export class GameController {
   private readonly board: BoardBridge;
   private humanColor: Color = 'w';
   private difficultyLevel: DifficultyLevel;
-  /** Phase 11: the campaign's interpolated strength, replacing the selected level while set. */
+  /** Phase 11: the strength of the campaign opponent, replacing the selected level while set. */
   private difficultyOverride: Difficulty | null = null;
   private engineState: EngineState = 'loading';
   /** The one in-flight search, or null. */

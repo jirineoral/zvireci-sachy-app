@@ -37,6 +37,8 @@ jobs:
         run: npm run test:seasons
       - name: Saved-game tests
         run: npm run test:saved-game
+      - name: Campaign tests
+        run: npm run test:campaign
       - name: UI tests
         run: npm run test:ui
       - name: Install (worker)

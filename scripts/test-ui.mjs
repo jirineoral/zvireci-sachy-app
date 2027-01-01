@@ -30,15 +30,39 @@ function rectOf(page, selector) {
   }, selector);
 }
 
-/** The whole board is on screen (waits out the smooth scroll). */
+/**
+ * Records where the app last asked the window to scroll (`{ top }`, the form `revealBoard` uses); a
+ * scroll by the test itself (numbers) forgets it.
+ */
+const watchScroll = (page) => page.evaluate(() => {
+  const scrollTo = window.scrollTo.bind(window);
+  window.__appScroll = null;
+  window.scrollTo = (...args) => {
+    window.__appScroll = typeof args[0]?.top === 'number' ? args[0].top : null;
+    scrollTo(...args);
+  };
+});
+
+/**
+ * The whole board is on screen once the app's scroll has arrived. A smooth scroll moves only when the
+ * browser produces frames, and on a busy PC they can stop for seconds, so this waits for the scroll
+ * itself and not for a fixed time; the timeout only guards against a hang.
+ */
 async function assertBoardInView(page, label) {
-  let r = null;
-  for (let i = 0; i < 20; i++) {
-    r = await rectOf(page, '.board');
-    if (r && r.top >= -1 && r.bottom <= r.vh + 1) return;
-    await page.waitForTimeout(100);
+  try {
+    await page.waitForFunction(() => {
+      if (window.__appScroll !== null) {
+        const end = Math.min(window.__appScroll, document.documentElement.scrollHeight - window.innerHeight);
+        if (Math.abs(window.scrollY - end) > 1) return false;
+        window.__appScroll = null;
+      }
+      const r = document.querySelector('.board').getBoundingClientRect();
+      return r.top >= -1 && r.bottom <= window.innerHeight + 1;
+    }, null, { timeout: 20000 });
+  } catch {
+    const state = await page.evaluate(() => ({ scrollY: window.scrollY, asked: window.__appScroll, vh: window.innerHeight }));
+    throw new Error(`${label}: board not in view (${JSON.stringify({ ...(await rectOf(page, '.board')), ...state })})`);
   }
-  throw new Error(`${label}: board not in view (${JSON.stringify(r)})`);
 }
 
 async function visible(page, selector) {
@@ -74,6 +98,7 @@ async function load(page, url) {
   await page.goto(url);
   // The piece sets (and with them the first real game) are ready once the side select is filled.
   await page.waitForFunction(() => document.querySelectorAll('select.side option').length > 0 && document.querySelector('select.animal option') !== null);
+  await watchScroll(page);
   await page.waitForTimeout(300);
 }
 

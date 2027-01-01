@@ -1,3 +1,21 @@
+# Flaky phone UI test "board in view after start", 2027-01-01 (branch `burner/test-telefon-0101`): test only, nothing to deploy
+
+**"new user, phone 375×812" ("board not in view") was a bug of the test, not of the game.** The app asks for a smooth scroll
+right after ▶ Hrát. A smooth scroll moves only while the browser produces frames, and the test gave it a fixed 2 s
+(20 × 100 ms). On a busy PC the frames can stop for longer; the scroll is not lost and arrives when they resume.
+
+- **Reproduced with held frames:** the GPU process of the test's own headless Edge suspended for 5 s (`NtSuspendProcess` on the
+  pid from CDP `SystemInfo.getProcessInfo`) just before the click. `scrollTo` was called at once, `scrollY` stayed at 476 until
+  the process resumed, then reached the target in about 0.4 s. The old test fails with the same message (board top -412).
+  The injection was temporary and is not committed.
+- **Fix** (`scripts/test-ui.mjs`, `assertBoardInView`, used by all "board in view" checks): the helper records the position the
+  app asked for and checks the board once the scroll has arrived there. The 20 s timeout only guards against a hang.
+- **Checked:** with frames held 5 s and 12 s the fixed test passes. With the scroll removed from `revealBoard`, or aimed
+  124 px too low, it fails. 20 of 20 runs in a row pass while the rest of the suite runs in two parallel processes (all
+  of those passed too). `npm run test:ui` 42 + 5 passed.
+- **Not verified:** that the one original failure was stopped frames (its numbers were not kept); real phones. Other tests
+  that wait a fixed time were not changed.
+
 # Flaky mini-game UI test, ws and Pillow alerts, 2027-01-01 (branch `burner/drobnosti-testu-0101`): test and dev dependencies only, nothing to deploy
 
 **"mini-game: a tap on the board while the opponent thinks" ("moved 6 pieces") was a bug of the test, not of the game.**

@@ -1,4 +1,4 @@
-# Read-aloud clip list out of the main script, 2027-01-01 (branch `burner/seznam-hlasu-0101`): NOT pushed, waits for review
+# Read-aloud clip list out of the main script, 2027-01-01 (branch `burner/seznam-hlasu-0101`): merged and deployed 2027-01-01, main ce4b612, Pages 8dd37fb, `index-BU2OTTWb.js`
 
 | | before (97d7e21) | after |
 |---|---|---|
@@ -25,8 +25,10 @@ HTTP cache and service worker off. The wire size and the times were measured on 
 - Tests: `tsc --noEmit`, `test:lessons` 189, `test:seasons` 328, `test:campaign`, `test:saved-game` 8, `test:ui` 42 + 5
   (6 new), `test:offline` after `build:pages` (new: precache, update from an older version with no clip re-downloaded),
   also with `OLD_DIST` = a real build of 97d7e21: all passed.
+- Live site: all 502 files of the build match (46 differ in line ends only); in headless Edge (phone viewport) the list loads
+  from the site and the first press in „Věž“ starts the right clip (9.4 s), no console errors.
 - Not verified: iPhone/Safari (gesture rule: `resume()` is still called synchronously in the tap, unchanged), a real
-  mobile network, the live site.
+  mobile network, listening to the clip.
 
 # Campaign: every opponent stronger than the one before, 2027-01-01 (branch `burner/kampan-propad-0101`): merged and deployed 2027-01-01, main c88fa13, Pages 4a56195, `index-CDmnmqNx.js`
 

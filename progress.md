@@ -1,3 +1,30 @@
+# Flaky read-aloud UI test "the pawns' pass is read", 2027-01-01 (branch `burner/hlas-pesci-0101`): test only, nothing to deploy
+
+**The 30 s timeout was a bug of the test, not of the game.** In the mini-game the opponent answers after 550 ms
+(`MINI_REPLY_MS`). The test moved and only then started waiting for "soupeř táhne". With more than 550 ms between the two,
+the turn was already over and the wait could never succeed. Nothing in the game waits for a frame or for sound there.
+
+- **Reproduced with held frames:** the GPU process of the test's own headless Edge suspended for 2 s (`NtSuspendProcess`)
+  around a move: 3 of 3 runs of the old test fail with `page.waitForFunction: Timeout 30000ms exceeded`. The same with 700 ms
+  put between the move and the wait (1 of 1). The one original failure kept no numbers, so that it was this line is inferred.
+- **Also found, same test:** it gave a clip request 300 ms to reach the test. With requests answered 600 ms late it failed
+  with "the pass was read 0 times".
+- **Fix** (`scripts/test-ui.mjs`): the opponent's reply is held and released by the test (`holdReplies`, as the mini-game
+  test does). Readings are counted in the page, where `speak()` calls `fetch` synchronously; clip requests are aborted, and
+  🔊 is pressed only after the previous load has ended (a press during a load shares it and asks for nothing). No fixed waits.
+- **Second change** (`scripts/ui-harness.mjs`): headless Edge runs with `--disable-audio-output`. Repeated under load, the
+  fixed test failed 3 times in 39 runs on the browser's "AudioContext encountered an error from the audio device"
+  (a page error), and once on a 30 s `page.click` timeout on "Lekce" (cause not traced). With the flag neither came back
+  in 80 runs. `UI_HEADED=1` keeps the sound.
+- **Checked:** the fixed test passes with frames held 2 s at every step (3 of 3), with 700 ms after each move and with clip
+  answers 1.5 s late. It still fails when the game reads the task again, does not read the pass by itself, 🔊 does nothing
+  or the opponent never answers. `npm run test:ui` 42 + 5 passed. Under load (24 busy threads): 20 of 20 runs in a row
+  passed in one process (2.7 to 44 s each). The tests were built and run in this worktree only; no live site check.
+- **Open, not changed:** under the heaviest load (3 test processes + 24 threads) 2 of 60 runs failed because the app gave up
+  on the engine: `Engine wasm pre-check timed out after 5000 ms` (`PRECHECK_TIMEOUT_MS` in `src/engine.ts`). That is the
+  app's own limit and any UI test can hit it; whether 5 s is enough on a slow phone connection was not examined.
+  Edge also still takes long to exit after a run on a loaded PC.
+
 # Flaky phone UI test "board in view after start", 2027-01-01 (branch `burner/test-telefon-0101`): test only, nothing to deploy
 
 **"new user, phone 375×812" ("board not in view") was a bug of the test, not of the game.** The app asks for a smooth scroll

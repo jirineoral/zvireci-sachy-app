@@ -31,7 +31,10 @@ export async function startPreview(outDir = 'dist') {
 export function launchBrowser() {
   const executablePath = process.env.UI_BROWSER_PATH;
   const channel = executablePath ? undefined : process.env.UI_BROWSER === 'chrome' ? 'chrome' : 'msedge';
-  return chromium.launch({ channel, executablePath, headless: process.env.UI_HEADED !== '1' });
+  const headless = process.env.UI_HEADED !== '1';
+  // Headless tests must not depend on the PC's sound device: on a busy PC it failed under them ("The
+  // AudioContext encountered an error from the audio device"), a page error that fails the test.
+  return chromium.launch({ channel, executablePath, headless, args: headless ? ['--disable-audio-output'] : [] });
 }
 
 export const VIEWPORTS = {

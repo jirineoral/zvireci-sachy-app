@@ -46,22 +46,28 @@ const watchScroll = (page) => page.evaluate(() => {
 /**
  * The whole board is on screen once the app's scroll has arrived. A smooth scroll moves only when the
  * browser produces frames, and on a busy PC they can stop for seconds, so this waits for the scroll
- * itself and not for a fixed time; the timeout only guards against a hang.
+ * itself and not for a fixed time; the timeout only guards against a hang. The app has to ask for that
+ * scroll within 60 frames: a busy PC delays its frames and its request alike, a late app does not.
  */
 async function assertBoardInView(page, label) {
+  await page.evaluate(() => (window.__framesUnasked = 0));
   try {
     await page.waitForFunction(() => {
-      if (window.__appScroll !== null) {
-        const end = Math.min(window.__appScroll, document.documentElement.scrollHeight - window.innerHeight);
-        if (Math.abs(window.scrollY - end) > 1) return false;
-        window.__appScroll = null;
-      }
       const r = document.querySelector('.board').getBoundingClientRect();
-      return r.top >= -1 && r.bottom <= window.innerHeight + 1;
-    }, null, { timeout: 20000 });
-  } catch {
+      const inView = r.top >= -1 && r.bottom <= window.innerHeight + 1;
+      if (window.__appScroll === null) {
+        if (!inView && ++window.__framesUnasked > 60) throw new Error('the app did not ask for a scroll within 60 frames');
+        return inView;
+      }
+      const end = Math.min(window.__appScroll, document.documentElement.scrollHeight - window.innerHeight);
+      if (!inView || Math.abs(window.scrollY - end) > 1) return false;
+      window.__appScroll = null;
+      return true;
+    }, null, { polling: 'raf', timeout: 20000 });
+  } catch (err) {
     const state = await page.evaluate(() => ({ scrollY: window.scrollY, asked: window.__appScroll, vh: window.innerHeight }));
-    throw new Error(`${label}: board not in view (${JSON.stringify({ ...(await rectOf(page, '.board')), ...state })})`);
+    const why = err.message.split('\n')[0];
+    throw new Error(`${label}: board not in view (${JSON.stringify({ ...(await rectOf(page, '.board')), ...state })}): ${why}`);
   }
 }
 

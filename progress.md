@@ -5,14 +5,18 @@ Chessground draws a new position in the next animation frame, not at once, while
 frame late, the test read the "starting" position while the board still showed the previous step: 8 black pawns instead
 of 3. After the reply 2 of those 8 squares were still occupied, so "6 pieces moved" (8 - 2). The game had moved exactly one pawn.
 
-- **Reproduced:** page frames held from the start of the lesson until the start position was read: 3 of 3 runs fail
-  with that message, with 3 pawns on the board and one of them moved. The CPU load alone did not reproduce it: the old test passed
-  30 of 30 runs under 30 busy threads.
+- **Reproduced with late frames** (page frames held until the position was read): 3 of 3 runs of the old test fail with that
+  message, with 3 pawns on the board and one of them moved.
+- **Under CPU load alone** (30 busy threads, 3 browsers) the old test failed 6 of 36 runs, in other places of the same kind:
+  - 2x "a reply arrived after Krok zpět / Konec lekcí": again a position read before it was drawn. With late frames 3 of 3 fail at
+    "Krok zpět"; the board then shows the 8 untouched pawns of the previous step, so no reply arrived.
+  - 4x a 30 s timeout waiting for a condition; not traced. Likely the opponent's 550 ms turn was over before the test looked. A page kept
+    busy for 700 ms after the move failed the old test 2 of 3 times with "the taps came too late", the new one 0 of 3.
 - **Fix (`scripts/test-ui.mjs`):** the test waits until the board is drawn (pieces on squares, unmoved for 100 ms of frames) and
   checks that it starts with 3 pawns. The opponent's 550 ms timer is held by the test and released by it, so neither "the taps came
   too late" nor a fixed 1.2 s wait depends on the speed of the PC. `startLesson` waits for the right lesson's title.
-- **Checks:** 40 of 40 runs under load (2 browsers, 20 runs in a row each, 24 busy threads, CPU 72-79 %); 5 of 5 with the frames
-  held as in the reproduction. With a tap made to drop the reply in the game code, the test fails 8 of 8.
+- **Checks:** 40 of 40 runs under load (2 browsers, 20 runs in a row each, 24 busy threads, CPU 72-79 %); 5 of 5 with the
+  frames held at the start, 3 of 3 with them held on leaving. With a tap made to drop the reply in the game code, the test fails 8 of 8.
 - If `MINI_REPLY_MS` in `src/ui/lesson-panel.ts` changes, change it in the test too (it fails with "0 replies are waiting").
 - Seen on the way, not fixed: under load Edge itself can take from 15 s to minutes to exit after the last test (also with an
   empty page), so a finished `test:ui` can seem to hang. Six runs of interim versions of the new test, with 24-28 busy threads and

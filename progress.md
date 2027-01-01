@@ -1,4 +1,4 @@
-# Campaign: every opponent stronger than the one before, 2027-01-01 (branch `burner/kampan-propad-0101`): NOT merged, NOT deployed
+# Campaign: every opponent stronger than the one before, 2027-01-01 (branch `burner/kampan-propad-0101`): merged and deployed 2027-01-01, main c88fa13, Pages 4a56195, `index-CDmnmqNx.js`
 
 The eighth to tenth opponents were weaker than the seventh, because numbers interpolated between two menu levels do not
 give a strength between them. The campaign has its own table now, `CAMPAIGN` in `src/difficulty.ts` (18 rows; the first is
@@ -40,7 +40,11 @@ tuning or in earlier runs). Score = wins + ½ draws, ± 95 %. Before = the old s
 - New in `scripts/match-engines.mjs`: `--mode climb`, `--mode pairs`, up to 18 workers. New `npm run test:campaign`.
 - Tests: `tsc --noEmit`, `test:campaign` (new), `test:lessons` 189, `test:seasons` 328, `test:saved-game` 8, `check:endgames` 81,
   `test:ui` 36 + 5 and `test:offline` (after `build:pages`): all passed. The repo has no `npm test` and no lint.
-- Not verified: children playing, real phones, move feedback on (off by default), a whole campaign game in the browser.
+  One `test:ui` run failed in "mini-game: a tap on the board while the opponent thinks" ("moved 6 pieces") while other tests ran beside it;
+  cause not found, the code it tests is unchanged. It passed 6 of 6 alone and in the next full run.
+- Live site: all 501 files of the build match (46 differ in line ends only); a whole game against opponent 8 in headless Edge
+  (won by mate in 16 moves, opponent 9 offered next), no console errors or warnings.
+- Not verified: children playing, real phones, move feedback on (off by default).
   A campaign with another number of opponents takes the nearest row, so more than 18 would repeat some.
 
 # Stockfish 18.0.8 → 19.0.2, levels re-tuned 2026-12-31 (branch `burner/stockfish19-1231`): TAKEN, merged and deployed 2027-01-01

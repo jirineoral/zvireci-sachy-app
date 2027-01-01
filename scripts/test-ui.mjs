@@ -1074,6 +1074,8 @@ test('mini-game: a tap on the board while the opponent thinks does not lose its 
   await page.click('.lesson-retry');
   await moveAndWaitForThinking('b2', 'b3');
   await page.click('.lesson-retry');
+  await clicksHandled(page);
+  assert((await held()) === 0, 'Zkusit znovu left a reply waiting');
   now = await afterReplies();
   assert(moved(start, now) === 0 && !(await thinking()), 'a reply arrived after Zkusit znovu');
   await moveAndWaitForThinking('b2', 'b3');
@@ -1086,6 +1088,7 @@ test('mini-game: a tap on the board while the opponent thinks does not lose its 
     await moveAndWaitForThinking('b2', 'b3');
     await leave();
     await boardDrawn(page);
+    assert((await held()) === 0, `${label} left a reply waiting`);
     const shown = await blackPieces(page);
     assert((await afterReplies()) === shown, `a reply arrived after ${label}`);
   };

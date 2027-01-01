@@ -1082,7 +1082,8 @@ home-screen app (display-mode standalone). Files: `scripts/sw-template.js`,
 
 - **Nothing new is sent anywhere.** The worker fetches only our own origin and exactly the R2
   URLs the app already requests (`https://videa.zvirecisachy.cz/lesson-audio/<16-hex>.<ogg|m4a>`,
-  hashes from the bundled `audio-manifest.json`, built into `sw.js`). Clip fetches are `GET`,
+  hashes from `audio-manifest.json`, built into `sw.js`; since 2027-01-01 the app fetches that
+  list from our own origin as a file of its own, and the worker stores it only as JSON). Clip fetches are `GET`,
   `mode: 'cors'`, `credentials: 'omit'`, no body. Every other cross-origin request (chess.com,
   Lichess, relay, analytics, lesson videos) is still passed through untouched.
 - **The worker intercepts only listed clip URLs** (`audioHashOf`: exact origin and path

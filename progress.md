@@ -2,23 +2,28 @@
 
 | | before (97d7e21) | after |
 |---|---|---|
-| main script, raw | 688 011 B | 539 704 B |
-| main script, gzip -9 | 220 097 B | 167 425 B (**-52.7 kB**) |
+| main script, raw | 688 011 B | 540 013 B |
+| main script, gzip -9 | 220 097 B | 167 514 B (**-52.6 kB**) |
 | main script on the wire (`vite preview`) | 221 573 B | 169 228 B |
 | DOMContentLoaded, slow mobile | 3 437 ms | 3 178 ms |
 | app ready (both piece-set selects filled), slow mobile | 4 951 ms (4 593-5 247) | 4 774 ms (4 380-5 127) |
 
 Medians of 7 runs each, alternating; headless Edge, phone viewport, 1.6 Mbit/s down, 150 ms latency, CPU 4x slower,
-HTTP cache and service worker off. The list (53 kB on the wire) is fetched after that. **iPhone: not tried.**
+HTTP cache and service worker off. The wire size and the times were measured on 7e2ac12, before the review fixes
+(+0.3 kB raw). The list (53 kB on the wire) is fetched after that. **iPhone: not tried.**
 
 - `audio-manifest.json` is a file in the site root (`vite.config.ts`), requested as `?v=<content hash>`, precached by the
   service worker. Fixed path on purpose: a client left open over a deploy gets the current list, not a 404.
 - Loaded quietly after `load` + idle (not with „Zvuky“ off), on „Lekce“, and by the lesson panel. Until it is there the
   🔊 button is shown and a press waits; a text that turns out to have no clip keeps the button's place, invisible.
   A failed load is not remembered. Nothing else imported the list (only `src/lessons/voice.ts`).
+- A 200 that is not the list (a Wi-Fi login page) is removed from Cache Storage by the page, and the worker stores
+  only `application/json` for it; a server error gets the stored list.
+- Known limitations, left as they are: if the 🔊 button turns invisible while it has the focus, the focus is lost; the
+  list request is given up after 20 s, and a press that was waiting for it then stays silent and has to be repeated.
 - A first visit downloads the list twice (page and worker precache), as it already did with the script that held it.
-- Tests: `tsc --noEmit`, `test:lessons` 189, `test:seasons` 328, `test:campaign`, `test:saved-game` 8, `test:ui` 41 + 5
-  (5 new), `test:offline` after `build:pages` (new: precache, update from an older version with no clip re-downloaded),
+- Tests: `tsc --noEmit`, `test:lessons` 189, `test:seasons` 328, `test:campaign`, `test:saved-game` 8, `test:ui` 42 + 5
+  (6 new), `test:offline` after `build:pages` (new: precache, update from an older version with no clip re-downloaded),
   also with `OLD_DIST` = a real build of 97d7e21: all passed.
 - Not verified: iPhone/Safari (gesture rule: `resume()` is still called synchronously in the tap, unchanged), a real
   mobile network, the live site.

@@ -344,7 +344,16 @@ export function buildLessonPanel(deps: LessonPanelDeps): LessonPanel {
     dispatch(event);
   };
 
-  speakBtn.addEventListener('click', () => speak(spokenText));
+  speakBtn.addEventListener('click', () => {
+    const has = hasAudio(spokenText);
+    speak(spokenText);
+    // The press may be what brings the list (after a failed load): then the button has to follow.
+    if (has === null) {
+      void loadVoiceList().then((ok) => {
+        if (ok && runner) paintSpeak();
+      });
+    } else if (!has) paintSpeak(); // the list arrived since the button was painted
+  });
   backStepBtn.addEventListener('click', () => dispatch({ type: 'back' }));
   retryBtn.addEventListener('click', () => dispatch({ type: 'retry' }));
   nextBtn.addEventListener('click', () => dispatch({ type: 'next' }));
@@ -380,6 +389,7 @@ export function buildLessonPanel(deps: LessonPanelDeps): LessonPanel {
     cancelReply();
     stopSpeaking();
     lastSpokenText = null;
+    shownUnknown = null;
     infoStepSig = null;
     container.hidden = true;
     lesson = null;
@@ -392,6 +402,7 @@ export function buildLessonPanel(deps: LessonPanelDeps): LessonPanel {
       cancelReply();
       stopSpeaking();
       lastSpokenText = null;
+      shownUnknown = null;
       infoStepSig = null;
       lesson = l;
       board = b;

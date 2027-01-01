@@ -146,6 +146,26 @@ async function updateFromOlderVersion() {
       for (const name of await caches.keys()) await (await caches.open(name)).delete('/audio-manifest.json?v=000000000000', { ignoreVary: true });
     });
     assert((await staleList()) > 1000, 'no list for an old ?v= offline');
+
+    // The worker stores only JSON for the list, and answers a server error with the list it has.
+    await context.setOffline(false);
+    let answer = { status: 200, contentType: 'text/html', body: '<!doctype html>' };
+    await context.route((url) => url.pathname === '/audio-manifest.json', (route) => route.fulfill(answer));
+    const ask = (v) =>
+      page.evaluate(async (u) => {
+        const res = await fetch(u);
+        const body = await res.text();
+        await new Promise((resolve) => setTimeout(resolve, 300)); // the worker stores after answering
+        return { status: res.status, length: body.length, stored: (await caches.match(u, { ignoreVary: true })) !== undefined };
+      }, `/audio-manifest.json?v=${v}`);
+    const html = await ask('111111111111');
+    assert(html.status === 200 && !html.stored, `an HTML answer for the list: ${JSON.stringify(html)}`);
+    answer = { status: 200, contentType: 'application/json', body: '{"entries":{}}' };
+    const json = await ask('111111111111');
+    assert(json.length === 14 && json.stored, `a JSON answer after it: ${JSON.stringify(json)}`);
+    answer = { status: 503, contentType: 'text/html', body: 'down' };
+    const down = await ask('222222222222');
+    assert(down.status === 200 && down.length >= 14, `a 503 for the list: ${JSON.stringify(down)}`);
     assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
   } finally {
     await context?.close();

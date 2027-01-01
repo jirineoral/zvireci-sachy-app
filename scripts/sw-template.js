@@ -173,14 +173,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // The read-aloud clip list (`?v=<content hash>`): cache-first like the rest of the shell. A
-  // client left open over a deploy asks for the old `?v=`; offline it gets the list we have.
+  // The read-aloud clip list (`?v=<content hash>`).
   if (url.pathname === '/audio-manifest.json') {
-    event.respondWith(
-      cacheFirst(event, request, CACHE_NAME).catch(
-        async () => (await caches.match(request, { ignoreVary: true, ignoreSearch: true })) ?? Response.error(),
-      ),
-    );
+    event.respondWith(voiceList(event, request));
     return;
   }
 
@@ -249,6 +244,27 @@ async function cacheFirst(event, request, cacheName) {
   const response = await fetch(request);
   event.waitUntil(putInCache(cacheName, request, response.clone()));
   return response;
+}
+
+/**
+ * The clip list: cache-first like the rest of the shell, but only JSON is ever stored (a Wi-Fi
+ * login page answers 200 too). A client left open over a deploy asks for the old `?v=`; when
+ * that cannot be fetched (offline, a server error) it gets the list we have.
+ */
+async function voiceList(event, request) {
+  const cached = await caches.match(request, MATCH);
+  if (cached) return cached;
+  const stored = () => caches.match(request, { ignoreVary: true, ignoreSearch: true });
+  try {
+    const response = await fetch(request);
+    if (response.status >= 500) return (await stored()) ?? response;
+    if (/^application\/json\b/i.test(response.headers.get('content-type') ?? '')) {
+      event.waitUntil(putInCache(CACHE_NAME, request, response.clone()));
+    }
+    return response;
+  } catch {
+    return (await stored()) ?? Response.error();
+  }
 }
 
 async function staleWhileRevalidate(event, request, cacheName) {

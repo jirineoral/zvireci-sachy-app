@@ -138,15 +138,37 @@ let manifestLoading: Promise<boolean> | null = null;
 /** A stalled request must not keep every later tap waiting on it. */
 const LIST_TIMEOUT_MS = 20_000;
 
+/** Removes this one URL from every cache: a 200 that is not the list (a Wi-Fi login page) must not stay stored. */
+async function forgetCachedList(url: string): Promise<void> {
+  try {
+    if (typeof caches === 'undefined') return;
+    for (const name of await caches.keys()) await (await caches.open(name)).delete(url, { ignoreVary: true });
+  } catch {
+    // storage blocked: nothing to clean
+  }
+}
+
+function parseEntries(body: string): Record<string, string> | null {
+  try {
+    return (JSON.parse(body) as { entries?: Record<string, string> }).entries ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchVoiceList(): Promise<boolean> {
+  const url = `${import.meta.env.BASE_URL}${__AUDIO_LIST__}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), LIST_TIMEOUT_MS);
   try {
-    const res = await fetch(`${import.meta.env.BASE_URL}${__AUDIO_LIST__}`, { signal: controller.signal });
+    const res = await fetch(url, { signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = (await res.json()) as { entries?: Record<string, string> };
-    if (!json.entries) throw new Error('no entries');
-    manifest = new Map(Object.entries(json.entries));
+    const entries = parseEntries(await res.text()); // a dropped connection throws here, and nothing is removed
+    if (!entries) {
+      await forgetCachedList(url);
+      throw new Error('not a clip list');
+    }
+    manifest = new Map(Object.entries(entries));
     return true;
   } catch (err) {
     console.warn('Could not load the read-aloud list', err);

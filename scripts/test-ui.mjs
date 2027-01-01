@@ -1169,13 +1169,18 @@ test('read-aloud list: a text without a clip keeps the button\'s place, invisibl
   await page.click('.lesson-next');
   await page.waitForSelector('.lesson-speak', { state: 'hidden' });
   assert((await page.locator('.lesson-speak').getAttribute('hidden')) !== null, 'the next step still keeps a place for the button');
+  await page.click('.lesson-leave');
+  await startLesson(page, 'Věž');
+  assert((await page.locator('.lesson-speak').getAttribute('hidden')) !== null, 'a restarted lesson still keeps a place for the button');
   assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
   await context.close();
 });
 
 test('read-aloud list: a failed download leaves the lesson running and the next press gets it', async ({ browser, url }) => {
   let down = true;
-  const { page, context, errors, clipRequests, listRequests } = await voicePage(browser, url, (route) => (down ? route.abort() : route.continue()));
+  let missing = null; // a text the list that finally arrives has no clip for
+  const entries = () => Object.fromEntries(Object.entries(clips).filter(([text]) => text !== missing));
+  const { page, context, errors, clipRequests, listRequests } = await voicePage(browser, url, (route) => (down ? route.abort() : route.fulfill({ json: { voice: 'x', entries: entries() } })));
   await startLesson(page, 'Věž');
   await page.waitForSelector('.lesson-speak:not([hidden])');
   await page.click('.lesson-speak');
@@ -1185,6 +1190,40 @@ test('read-aloud list: a failed download leaves the lesson running and the next 
   await page.waitForTimeout(500);
   assert(listRequests.length >= 2 && clipRequests.length === 0, `requests: list ${listRequests.length}, clips ${clipRequests.length}`);
   down = false;
+  missing = await page.textContent('.lesson-text');
+  assert(clips[missing] !== undefined, `no clip to leave out for "${missing}"`);
+  await page.click('.lesson-speak');
+  // The list is here now and has nothing for this text: the button must not stay lit and silent.
+  await page.waitForSelector('.lesson-speak.is-silent', { state: 'attached', timeout: 5000 });
+  assert(clipRequests.length === 0, `clips ${clipRequests}`);
+  await page.click('.lesson-next');
+  await page.click('.lesson-speak');
+  await page.waitForFunction(() => window.__clipsStarted === 1, null, { timeout: 10000 });
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('read-aloud list: an HTML page instead of the list is dropped from the cache and the next press gets it', async ({ browser, url }) => {
+  let bad = true;
+  const html = { status: 200, contentType: 'text/html', body: '<!doctype html><title>Wi-Fi login</title>' };
+  const { page, context, errors, listRequests } = await voicePage(browser, url, (route) => (bad ? route.fulfill(html) : route.continue()));
+  await page.waitForTimeout(2000); // the quiet load has had the HTML too
+  await startLesson(page, 'Věž');
+  await page.click('.lesson-speak');
+  await page.waitForTimeout(500);
+  // What a worker could have stored, next to an entry that must stay.
+  const listUrl = listRequests[0];
+  await page.evaluate(async (u) => {
+    const cache = await caches.open('skm-cache-test');
+    await cache.put(u, new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }));
+    await cache.put('/keep', new Response('keep'));
+  }, listUrl);
+  await page.click('.lesson-speak');
+  await page.waitForTimeout(500);
+  const left = await page.evaluate(async () => (await (await caches.open('skm-cache-test')).keys()).map((r) => new URL(r.url).pathname));
+  assert(left.join() === '/keep', `left in the cache: ${left}`);
+  assert((await clipsStarted(page)) === 0, 'something was read without the list');
+  bad = false;
   await page.click('.lesson-speak');
   await page.waitForFunction(() => window.__clipsStarted === 1, null, { timeout: 10000 });
   assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);

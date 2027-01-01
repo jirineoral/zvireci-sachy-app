@@ -25,9 +25,9 @@
 //     "kuzlata" only speaks where the resolved text happens to match (see README notes).
 //  3. Content-addressed output: the file name is `sha1(voice|normalised text).slice(0,16)` —
 //     an unchanged text is never re-synthesised, and any text edit produces a new file the next
-//     run picks up automatically. `src/lessons/audio-manifest.json` (small, committed, imported
-//     straight into the JS bundle — no runtime fetch, no CDN invalidation for it) maps the
-//     normalised text to its hash. The binaries themselves are NOT committed: they go to
+//     run picks up automatically. `src/lessons/audio-manifest.json` (small, committed, shipped by
+//     the build as its own file that the app fetches as `?v=<content hash>` — vite.config.ts)
+//     maps the normalised text to its hash. The binaries themselves are NOT committed: they go to
 //     `scripts/lesson-audio/out/` (gitignored) and from there to Cloudflare R2
 //     (`scripts/r2-upload.mjs`), served from https://videa.zvirecisachy.cz/lesson-audio/.
 //  4. Encodes small: Opus .ogg (speech-tuned, mono, low bitrate) + an .m4a (AAC) fallback for

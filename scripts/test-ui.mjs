@@ -520,8 +520,8 @@ test('engine pre-check held back, nothing cached: the engine still loads and ans
   await context.close();
 });
 
-test('engine pre-check held back or offline, engine cached: the game starts from the cache', async ({ browser, url }) => {
-  const { page, context, errors } = await newPage(browser, 'desktop', { serviceWorkers: 'allow' });
+/** Loads the app with its service worker and checks that the engine ended up in its cache. */
+async function loadWithCachedEngine(page, url) {
   await load(page, url);
   // The worker takes control only after its install, which also caches the engine. (No async
   // predicate for waitForFunction: the promise it returns already counts as true.)
@@ -531,6 +531,11 @@ test('engine pre-check held back or offline, engine cached: the game starts from
     return name !== undefined && (await (await caches.open(name)).keys()).some((r) => r.url.endsWith('.wasm'));
   });
   assert(cached, 'the engine is not cached after the install');
+}
+
+test('engine pre-check held back or offline, engine cached: the game starts from the cache', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop', { serviceWorkers: 'allow' });
+  await loadWithCachedEngine(page, url);
   const seen = await routeEngine(context, heldBack, { noDownload: true });
   await load(page, url); // reload: the worker is in charge from the first request
   await expectEngineReply(page);
@@ -542,6 +547,40 @@ test('engine pre-check held back or offline, engine cached: the game starts from
   await page.waitForFunction(() => document.querySelectorAll('select.side option').length > 0);
   await page.waitForSelector('.board-start:not([hidden])');
   await expectEngineReply(page);
+  await context.close();
+});
+
+test('engine cached from a compressed answer: starts offline', async ({ browser, url }) => {
+  const { page, context } = await newPage(browser, 'desktop', { serviceWorkers: 'allow' });
+  await loadWithCachedEngine(page, url);
+  // The live site sends the .wasm gzipped: the cached answer keeps `content-encoding` and the
+  // compressed content-length, its body is the decoded file. `vite preview` does not compress.
+  await page.evaluate(async () => {
+    const name = (await caches.keys()).find((n) => n.startsWith('skm-engine-'));
+    const cache = await caches.open(name);
+    const request = (await cache.keys()).find((r) => r.url.endsWith('.wasm'));
+    const body = await (await cache.match(request)).arrayBuffer();
+    const headers = { 'content-type': 'application/wasm', 'content-encoding': 'gzip', 'content-length': '700000' };
+    await cache.put(request, new Response(body, { headers }));
+  });
+  await context.setOffline(true);
+  await page.reload();
+  await page.waitForSelector('.board-start:not([hidden])');
+  await expectEngineReply(page);
+  await context.close();
+});
+
+test('engine file missing, HEAD answers 404 only after 8 s: reported without waiting for the handshake', async ({ browser, url }) => {
+  const { page, context } = await newPage(browser, 'desktop');
+  await context.route(ENGINE_WASM, (route) => {
+    const answer = () => route.fulfill({ status: 404 }).catch(() => {}); // the context may be gone
+    if (route.request().method() === 'HEAD') setTimeout(answer, 8000);
+    else answer();
+  });
+  await load(page, url);
+  await page.waitForSelector('.engine-retry:not([hidden])', { timeout: 20000 });
+  const status = await statusText(page);
+  assert(ENGINE_FAILED.test(status), `status is "${status}"`);
   await context.close();
 });
 

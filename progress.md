@@ -2,12 +2,14 @@
 
 - **Cause:** `precheckWasm` (`src/engine.ts`) treated a HEAD request with no answer in 5 s as "engine unavailable", also
   with the engine already cached, although the load itself has 90 s.
-- **Fix:** after the timeout the app goes on to the normal load (the service worker serves a cached `.wasm` first). A 404,
-  an HTML fallback, a wrong size and being offline with nothing cached are handled as before.
-- **Tests** (`scripts/test-ui.mjs`): HEAD held with and without cache (both failed on the old code), 404, offline. The
-  cache test needs `sw.js`, so `test:ui` now runs `build-sw` too. `test:ui` 46 + 5, `test:offline` and `build` passed.
-- **Known trade-off:** HEAD slower than 5 s AND the file really missing is now reported after about 95 s (measured), not
-  after 5 s. Not tried on a real phone or a real slow network.
+- **Fix:** after 5 s the app stops waiting for the HEAD and goes on to the normal load (the service worker serves a cached
+  `.wasm` first). The request goes on: a late 404, HTML fallback, wrong size or network failure still ends the load at once.
+- **Found in review:** the live site sends the `.wasm` gzipped, so the offline check compared the compressed length and
+  refused the cached engine. A cached answer with `content-encoding` is no longer size-checked.
+- **Tests** (`scripts/test-ui.mjs`): HEAD held with and without cache, 404, offline, a cached gzipped answer, a 404 arriving after 8 s. The
+  cache test needs `sw.js`, so `test:ui` now runs `build-sw` too. `test:ui` 48 + 5, `test:offline` and `build` passed.
+- **Known trade-off:** a HEAD that is never answered while the file cannot be loaded either (a hanging network with nothing
+  cached) is reported after about 95 s, not after 5 s. Not tried on a real phone or a real slow network.
 
 # Flaky read-aloud UI test "the pawns' pass is read", 2027-01-01 (branch `burner/hlas-pesci-0101`): test only, nothing to deploy
 

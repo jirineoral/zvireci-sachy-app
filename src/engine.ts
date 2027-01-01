@@ -115,9 +115,10 @@ export interface EngineCreateOptions {
 }
 
 // 90 s: a legitimate load of the engine on slow 3G (while the intro images load too) must not
-// disable a working engine; the clock starts only after the pre-check passed. The pre-check
-// covers the fast-fail cases (missing / wrong-size file); corruption with the right size
-// still falls through to this timeout — accepted (and `Zkusit znovu` recovers).
+// disable a working engine; the clock starts when the pre-check passed, or after
+// PRECHECK_TIMEOUT_MS without an answer. The pre-check covers the fast-fail cases (missing /
+// wrong-size file); corruption with the right size, or a HEAD that is never answered, falls
+// through to this timeout — accepted (and `Zkusit znovu` recovers).
 const HANDSHAKE_TIMEOUT_MS = 90_000;
 // A search the engine has not answered this long after its movetime is treated as a dead
 // engine (a hung worker fires no error event).
@@ -137,6 +138,8 @@ async function checkCachedWasm(wasmUrl: string, expectedBytes: number): Promise<
   if (typeof caches === 'undefined') return; // no Cache Storage (old browser): can't tell, proceed
   const cached = await caches.match(wasmUrl, { ignoreMethod: true }).catch(() => undefined);
   if (!cached) throw new Error(`Engine wasm unreachable (offline) and nothing cached for ${wasmUrl}`);
+  // content-length of a compressed answer is the encoded size (as in precheckWasm): can't tell, proceed
+  if ((cached.headers.get('content-encoding') ?? 'identity').toLowerCase() !== 'identity') return;
   const length = Number(cached.headers.get('content-length'));
   if (!Number.isFinite(length) || length <= 0) return; // unknown, proceed
   if (Math.abs(length - expectedBytes) > expectedBytes * WASM_SIZE_TOLERANCE) {
@@ -146,9 +149,14 @@ async function checkCachedWasm(wasmUrl: string, expectedBytes: number): Promise<
 
 /**
  * HEAD request for the .wasm before the worker is created. Resolves when the file looks
- * reachable (or nothing can tell: 405/501, missing content-length, no answer within
- * PRECHECK_TIMEOUT_MS, no network at all - see below); rejects when a server actually
- * answered and the answer is wrong (missing, an SPA fallback, or an unexpected size).
+ * reachable (or nothing can tell: 405/501, missing content-length, no network at all - see
+ * below); rejects when a server actually answered and the answer is wrong (missing, an SPA
+ * fallback, or an unexpected size).
+ *
+ * The caller waits at most PRECHECK_TIMEOUT_MS before it starts the worker (a slow network is
+ * not a missing file; the service worker serves a cached engine). The request itself goes on,
+ * so a late bad answer or a late network failure still ends the load at once. `signal` aborts
+ * it when the answer no longer matters (engine ready or shut down); then it resolves.
  *
  * Offline (PWA, R12 step 1): with no network at all, `fetch()` itself rejects before any
  * response exists - that's a different case from a server answering "no" and must not be
@@ -161,22 +169,14 @@ async function checkCachedWasm(wasmUrl: string, expectedBytes: number): Promise<
  * timeout for a search that was never going to start. A response the server *did* send -
  * wrong status, an HTML fallback, a bad content-length - still fails closed either way.
  */
-async function precheckWasm(wasmUrl: string, expectedBytes: number): Promise<void> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), PRECHECK_TIMEOUT_MS);
+async function precheckWasm(wasmUrl: string, expectedBytes: number, signal: AbortSignal): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(wasmUrl, { method: 'HEAD', cache: 'no-store', signal: controller.signal });
-  } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
-      // A slow network is not a missing file: go on to the normal load (the service worker
-      // serves a cached engine from there), which HANDSHAKE_TIMEOUT_MS bounds.
-      return;
-    }
+    response = await fetch(wasmUrl, { method: 'HEAD', cache: 'no-store', signal });
+  } catch {
+    if (signal.aborted) return; // engine up or disposed: nobody needs the answer
     await checkCachedWasm(wasmUrl, expectedBytes); // no network: fall back to Cache Storage
     return;
-  } finally {
-    clearTimeout(timer);
   }
   if (response.status === 405 || response.status === 501) return; // host refuses HEAD: unknown, proceed
   if (!response.ok) throw new Error(`Engine wasm not reachable: HTTP ${response.status} for ${wasmUrl}`);
@@ -209,6 +209,7 @@ export function createEngine(
   const outstanding: SearchRecord[] = [];
   const drainWaiters: Array<() => void> = [];
   let disposed = false;
+  const precheck = new AbortController();
 
   let resolveReady!: () => void;
   let rejectReady!: (err: Error) => void;
@@ -227,6 +228,7 @@ export function createEngine(
   const shutDown = (): void => {
     if (disposed) return;
     disposed = true;
+    precheck.abort();
     if (handshakeTimer !== null) clearTimeout(handshakeTimer);
     if (watchdogTimer !== null) clearTimeout(watchdogTimer);
     handshakeTimer = watchdogTimer = null;
@@ -282,6 +284,7 @@ export function createEngine(
     if (line === 'readyok') {
       if (handshakeTimer !== null) clearTimeout(handshakeTimer);
       handshakeTimer = null;
+      precheck.abort();
       resolveReady();
       if (resolveReadyGate) {
         resolveReadyGate();
@@ -339,7 +342,12 @@ export function createEngine(
     post('uci');
   };
 
-  precheckWasm(wasmUrl, options.expectedWasmBytes).then(startWorker, fail);
+  const checked = precheckWasm(wasmUrl, options.expectedWasmBytes, precheck.signal);
+  const slow = new Promise<void>((resolve) => setTimeout(resolve, PRECHECK_TIMEOUT_MS));
+  Promise.race([checked, slow]).then(startWorker, fail);
+  checked.catch((err) => {
+    if (!precheck.signal.aborted) fail(err);
+  });
 
   const awaitGates = (): Promise<void> => ready.then(() => readyGate);
 

@@ -1,3 +1,35 @@
+# Flaky mini-game UI test, ws and Pillow alerts, 2027-01-01 (branch `burner/drobnosti-testu-0101`): test and dev dependencies only, nothing to deploy
+
+**"mini-game: a tap on the board while the opponent thinks" ("moved 6 pieces") was a bug of the test, not of the game.**
+Chessground draws a new position in the next animation frame, not at once, while an earlier animation still runs. With that
+frame late, the test read the "starting" position while the board still showed the previous step: 8 black pawns instead
+of 3. After the reply 2 of those 8 squares were still occupied, so "6 pieces moved" (8 - 2). The game had moved exactly one pawn.
+
+- **Reproduced:** page frames held from the start of the lesson until the start position was read: 3 of 3 runs fail
+  with that message, with 3 pawns on the board and one of them moved. The CPU load alone did not reproduce it: the old test passed
+  30 of 30 runs under 30 busy threads.
+- **Fix (`scripts/test-ui.mjs`):** the test waits until the board is drawn (pieces on squares, unmoved for 100 ms of frames) and
+  checks that it starts with 3 pawns. The opponent's 550 ms timer is held by the test and released by it, so neither "the taps came
+  too late" nor a fixed 1.2 s wait depends on the speed of the PC. `startLesson` waits for the right lesson's title.
+- **Checks:** 40 of 40 runs under load (2 browsers, 20 runs in a row each, 24 busy threads, CPU 72-79 %); 5 of 5 with the frames
+  held as in the reproduction. With a tap made to drop the reply in the game code, the test fails 8 of 8.
+- If `MINI_REPLY_MS` in `src/ui/lesson-panel.ts` changes, change it in the test too (it fails with "0 replies are waiting").
+- Seen on the way, not fixed: under load Edge itself can take from 15 s to minutes to exit after the last test (also with an
+  empty page), so a finished `test:ui` can seem to hang. Six runs of interim versions of the new test, with 24-28 busy threads and
+  other tests beside them, ended in a 30 s Playwright timeout (5) or an audio device error (1). In the one with data the page
+  got no frame for 10 s; the other five were not diagnosed. None of it came back in the final 40.
+- **ws (worker, development only):** 8.23.1 -> 8.23.4 by `overrides` in `worker/package.json`, because miniflare pins 8.23.1.
+  `npm audit`: 3 high -> 0. Typecheck, `wrangler deploy --dry-run` and a two-player game against a local `wrangler dev` passed.
+  Remove the override once miniflare ships ws >= 8.23.4. Worker not deployed: ws is not part of it.
+- **Pillow: stays at 13.0.0, the alert stays open.** There is still no patched version (all <= 13.0.0 are affected) and no script
+  uses `ImageMath` (docs/security-review.md, 2026-12-30). Image scripts run with 13.0.0 in a clean venv: icons, two
+  characters, farm set, placeholders (empty list), story, short, one lesson video. Output as committed, except the farm kings and queens:
+  13.0.0 resizes them slightly differently than 12.3.0 (at most 14 of 255 per channel); the committed files were kept.
+- **Tests:** `tsc --noEmit`, `test:lessons` 189, `test:seasons` 328, `test:saved-game` 8, `test:campaign`, `test:ui` 42 + 5: all
+  passed. The repo has no `npm test`. `check:lessons` was stopped unfinished (lessons unchanged).
+  An extra run of `test:ui` in 3 parallel shards failed once in "new user, phone 375x812": the board had not scrolled into view within
+  the test's 2 s. It passed 3 of 3 alone and in the full run; cause not examined.
+
 # Read-aloud clip list out of the main script, 2027-01-01 (branch `burner/seznam-hlasu-0101`): merged and deployed 2027-01-01, main ce4b612, Pages 8dd37fb, `index-BU2OTTWb.js`
 
 | | before (97d7e21) | after |
@@ -73,7 +105,7 @@ tuning or in earlier runs). Score = wins + ½ draws, ± 95 %. Before = the old s
 - Tests: `tsc --noEmit`, `test:campaign` (new), `test:lessons` 189, `test:seasons` 328, `test:saved-game` 8, `check:endgames` 81,
   `test:ui` 36 + 5 and `test:offline` (after `build:pages`): all passed. The repo has no `npm test` and no lint.
   One `test:ui` run failed in "mini-game: a tap on the board while the opponent thinks" ("moved 6 pieces") while other tests ran beside it;
-  cause not found, the code it tests is unchanged. It passed 6 of 6 alone and in the next full run.
+  cause found later the same day: the test, see the section on the flaky mini-game test. It passed 6 of 6 alone and in the next full run.
 - Live site: all 501 files of the build match (46 differ in line ends only); a whole game against opponent 8 in headless Edge
   (won by mate in 16 moves, opponent 9 offered next), no console errors or warnings.
 - Not verified: children playing, real phones, move feedback on (off by default).

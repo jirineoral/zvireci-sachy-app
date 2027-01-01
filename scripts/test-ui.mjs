@@ -384,8 +384,12 @@ async function startLesson(page, title) {
   await page.click('.buttons .lessons');
   await page.waitForSelector('dialog.course-map[open]');
   await page.click(`dialog.course-map[open] .course-start[aria-label="Začít: ${title}"]`);
-  await page.waitForSelector('.lesson-panel:not([hidden])');
+  await lessonShown(page, title);
 }
+
+/** The panel shows this lesson (when switching lessons, the previous one is on it a moment longer). */
+const lessonShown = (page, title) =>
+  page.waitForFunction((t) => !document.querySelector('.lesson-panel').hidden && document.querySelector('.lesson-title').textContent.endsWith(`: ${t}`), title);
 
 test('lesson video (mobile, portrait): ▶ Video opens the 9x16 clip, ✕ Zavřít returns focus', async ({ browser, url }) => {
   const { page, context, errors } = await newPage(browser, 'mobile');
@@ -973,67 +977,130 @@ test('read-aloud: the pawns\' pass is read; the step text that comes back is not
 
 /** The squares of the black pieces on the board, as chessground places them. */
 const blackPieces = (page) => page.evaluate(() => [...document.querySelectorAll('cg-board piece.black:not(.fading):not(.ghost)')].map((p) => p.style.transform).sort().join(';'));
-/** Longer than the opponent's pause (550 ms) and the piece animation. */
-const REPLY_DONE_MS = 1200;
+/**
+ * Waits until the board shows its current position. Chessground draws a change in the next frame, not at
+ * once, when an animation is still running, and on a busy PC that frame can come later than the next
+ * command of the test: reading the pieces without this can return the previous step's position.
+ * Drawn = every piece stands on a square and nothing has moved for 100 ms of frames (an animation
+ * takes 200 ms and its first frames move by less than a pixel).
+ */
+const boardDrawn = async (page) => {
+  await page.evaluate(() => (window.__board = { places: null, since: 0 }));
+  await page.waitForFunction(() => {
+    const size = document.querySelector('cg-board').clientWidth / 8;
+    const all = [...document.querySelectorAll('cg-board piece:not(.fading):not(.ghost)')].map((p) => p.style.transform);
+    const places = all.join(';');
+    if (places !== window.__board.places) {
+      window.__board = { places, since: performance.now() };
+      return false;
+    }
+    const onSquare = (t) => t.match(/-?[\d.]+(?=px)/g).every((n) => Math.abs(n / size - Math.round(n / size)) < 0.01);
+    return performance.now() - window.__board.since > 100 && all.every(onSquare);
+  }, null, { polling: 'raf' });
+};
+/** Chessground reports a click to the app in a 1 ms timer; a timer set now with a longer delay runs after all of those. */
+const clicksHandled = (page) => page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 20)));
+/** The opponent's pause in a mini-game (MINI_REPLY_MS in src/ui/lesson-panel.ts). */
+const MINI_REPLY_MS = 550;
+/**
+ * Holds the opponent's reply until `__reply()`: "while the opponent thinks" then lasts as long as the test
+ * needs, however slow the PC is. A cancelled reply is dropped; `__held()` counts the waiting ones.
+ */
+const holdReplies = (page) => page.evaluate((ms) => {
+  const held = new Map();
+  const set = window.setTimeout.bind(window);
+  const clear = window.clearTimeout.bind(window);
+  window.setTimeout = (fn, delay, ...args) => {
+    if (delay !== ms) return set(fn, delay, ...args);
+    const id = set(() => {}, 0); // a real id, unique on the page
+    held.set(id, () => fn(...args));
+    return id;
+  };
+  window.clearTimeout = (id) => {
+    held.delete(id);
+    clear(id);
+  };
+  window.__held = () => held.size;
+  window.__reply = () => {
+    const due = [...held.values()];
+    held.clear();
+    for (const fn of due) fn();
+  };
+}, MINI_REPLY_MS);
 
 test('mini-game: a tap on the board while the opponent thinks does not lose its reply', async ({ browser, url }) => {
   const { page, context, errors } = await newPage(browser, 'desktop');
   await load(page, url);
+  await holdReplies(page);
   const toMiniGame = async () => {
     await startLesson(page, 'Minihra: Pěšcová válka');
     for (let i = 0; i < 3; i++) await page.click('.lesson-next');
   };
   const thinking = () => page.evaluate(() => document.querySelector('.lesson-counter').textContent.includes('soupeř táhne'));
+  const held = () => page.evaluate(() => window.__held());
   const moveAndWaitForThinking = async (from, to) => {
     await move(page, from, to);
     await page.waitForFunction(() => document.querySelector('.lesson-counter').textContent.includes('soupeř táhne'));
+    await clicksHandled(page);
+    assert((await held()) === 1, `${await held()} replies are waiting after a move`);
   };
-  /** How many black pieces left their square since `before`. */
-  const moved = async (before) => {
-    const now = (await blackPieces(page)).split(';');
-    return before.split(';').filter((t) => !now.includes(t)).length;
+  /** Lets every waiting reply through and returns the black pieces once they are drawn. */
+  const afterReplies = async () => {
+    await page.evaluate(() => window.__reply());
+    await boardDrawn(page);
+    return blackPieces(page);
   };
+  /** How many black pieces left their square between `before` and `now`. */
+  const moved = (before, now) => before.split(';').filter((t) => !now.split(';').includes(t)).length;
 
   await toMiniGame();
+  await boardDrawn(page);
   const start = await blackPieces(page);
+  assert(start.split(';').length === 3, `the mini-game starts with ${start.split(';').length} black pawns`);
   await moveAndWaitForThinking('b2', 'b3');
   await clickSquare(page, 'h5'); // an empty square
   await clickSquare(page, 'c2'); // an own pawn
   await clickSquare(page, 'd7'); // a black pawn
-  assert(await thinking(), 'the taps came too late to test anything');
+  await clicksHandled(page);
+  assert(await thinking(), 'a tap ended the opponent\'s turn');
   assert(await page.locator('.lesson-next').isDisabled(), 'Dál is on while the opponent thinks');
-  await page.waitForTimeout(REPLY_DONE_MS);
+  assert((await held()) === 1, `${await held()} replies are waiting after the taps`);
+  let now = await afterReplies();
   assert(!(await thinking()), 'the opponent never answered');
-  assert((await moved(start)) === 1, `the opponent moved ${await moved(start)} pieces`);
+  assert(moved(start, now) === 1, `the opponent moved ${moved(start, now)} pieces`);
+  assert((await held()) === 0, 'a second reply is waiting');
 
   // Zkusit znovu drops the pending reply; the next move gets exactly one.
   await page.click('.lesson-retry');
   await moveAndWaitForThinking('b2', 'b3');
   await page.click('.lesson-retry');
-  await page.waitForTimeout(REPLY_DONE_MS);
-  assert((await moved(start)) === 0 && !(await thinking()), 'a reply arrived after Zkusit znovu');
+  now = await afterReplies();
+  assert(moved(start, now) === 0 && !(await thinking()), 'a reply arrived after Zkusit znovu');
   await moveAndWaitForThinking('b2', 'b3');
-  await page.waitForTimeout(REPLY_DONE_MS);
-  assert((await moved(start)) === 1, `after Zkusit znovu the opponent moved ${await moved(start)} pieces`);
+  now = await afterReplies();
+  assert(moved(start, now) === 1, `after Zkusit znovu the opponent moved ${moved(start, now)} pieces`);
 
   // Leaving the step, the lesson or for another lesson: nothing moves afterwards.
   const stays = async (leave, label) => {
     if (await visible(page, '.lesson-retry')) await page.click('.lesson-retry'); // start the game afresh
     await moveAndWaitForThinking('b2', 'b3');
     await leave();
-    await page.waitForTimeout(100); // the new position is drawn
+    await boardDrawn(page);
     const shown = await blackPieces(page);
-    await page.waitForTimeout(REPLY_DONE_MS);
-    assert((await blackPieces(page)) === shown, `a reply arrived after ${label}`);
+    assert((await afterReplies()) === shown, `a reply arrived after ${label}`);
   };
   await stays(() => page.click('.lesson-prev'), 'Krok zpět');
   await page.click('.lesson-next');
   await stays(async () => {
     await page.click('.lesson-map');
     await page.click('dialog.course-map[open] .course-start[aria-label="Začít: Útok a obrana"]');
+    await lessonShown(page, 'Útok a obrana');
   }, 'starting another lesson');
   await toMiniGame();
-  await stays(() => page.click('.lesson-leave'), 'Konec lekcí');
+  await stays(async () => {
+    await page.click('.lesson-leave');
+    await page.waitForFunction(() => document.querySelectorAll('cg-board piece.black').length === 16); // the new game is on the board
+  }, 'Konec lekcí');
   assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
   await context.close();
 });

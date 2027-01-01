@@ -146,9 +146,9 @@ async function checkCachedWasm(wasmUrl: string, expectedBytes: number): Promise<
 
 /**
  * HEAD request for the .wasm before the worker is created. Resolves when the file looks
- * reachable (or the server cannot tell us: 405/501, missing content-length, no network at
- * all - see below); rejects when a server actually answered and the answer is wrong
- * (missing, an SPA fallback, or an unexpected size).
+ * reachable (or nothing can tell: 405/501, missing content-length, no answer within
+ * PRECHECK_TIMEOUT_MS, no network at all - see below); rejects when a server actually
+ * answered and the answer is wrong (missing, an SPA fallback, or an unexpected size).
  *
  * Offline (PWA, R12 step 1): with no network at all, `fetch()` itself rejects before any
  * response exists - that's a different case from a server answering "no" and must not be
@@ -169,7 +169,9 @@ async function precheckWasm(wasmUrl: string, expectedBytes: number): Promise<voi
     response = await fetch(wasmUrl, { method: 'HEAD', cache: 'no-store', signal: controller.signal });
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error(`Engine wasm pre-check timed out after ${PRECHECK_TIMEOUT_MS} ms`);
+      // A slow network is not a missing file: go on to the normal load (the service worker
+      // serves a cached engine from there), which HANDSHAKE_TIMEOUT_MS bounds.
+      return;
     }
     await checkCachedWasm(wasmUrl, expectedBytes); // no network: fall back to Cache Storage
     return;

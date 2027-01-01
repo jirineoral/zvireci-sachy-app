@@ -464,6 +464,103 @@ test('lesson video: the level test (Zkouška) never gets a ▶ Video button', as
   await context.close();
 });
 
+// --- the engine's .wasm pre-check (HEAD) on a slow, missing or absent network --------------
+
+const ENGINE_WASM = '**/engine/*.wasm';
+const ENGINE_FAILED = / — engine nedostupný, hrají dva hráči$/;
+
+/**
+ * Answers the pre-check's HEAD with `head(route)`; the download itself (GET) goes on as usual, or is
+ * cut with `noDownload` so that only a cached copy can supply the engine. Counts both.
+ */
+async function routeEngine(context, head, { noDownload = false } = {}) {
+  const seen = { head: 0, get: 0 };
+  await context.route(ENGINE_WASM, (route) => {
+    if (route.request().method() === 'HEAD') {
+      seen.head++;
+      return head(route);
+    }
+    seen.get++;
+    return noDownload ? route.abort() : route.continue();
+  });
+  return seen;
+}
+
+/** Never answers: the app has to give up on the pre-check by itself. */
+const heldBack = () => {};
+
+/** Starts a game as white and plays e4; the engine has to answer (and not be reported unavailable). */
+async function expectEngineReply(page) {
+  await page.click('.board-start');
+  await page.waitForSelector('.board-start', { state: 'hidden' });
+  await move(page, 'e2', 'e4');
+  await page.waitForFunction(
+    () => !document.querySelector('.engine-retry').hidden || document.querySelectorAll('.move-list li > span.san').length >= 2,
+    null,
+    { timeout: 60000 },
+  );
+  assert(!(await visible(page, '.engine-retry')), `engine given up: "${await statusText(page)}"`);
+}
+
+/** `Zkusit znovu` and the usual sentence, long before the 90 s handshake timeout, with no download tried. */
+async function expectEngineUnavailable(page, seen) {
+  await page.waitForSelector('.engine-retry:not([hidden])', { timeout: 20000 });
+  const status = await statusText(page);
+  assert(ENGINE_FAILED.test(status), `status is "${status}"`);
+  assert(seen.get === 0, `the engine was downloaded anyway (${seen.get}×)`);
+}
+
+test('engine pre-check held back, nothing cached: the engine still loads and answers', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop');
+  const seen = await routeEngine(context, heldBack);
+  await load(page, url);
+  await expectEngineReply(page);
+  assert(seen.head === 1 && seen.get === 1, `requests: ${JSON.stringify(seen)}`);
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('engine pre-check held back or offline, engine cached: the game starts from the cache', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop', { serviceWorkers: 'allow' });
+  await load(page, url);
+  // The worker takes control only after its install, which also caches the engine. (No async
+  // predicate for waitForFunction: the promise it returns already counts as true.)
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 60000 });
+  const cached = await page.evaluate(async () => {
+    const name = (await caches.keys()).find((n) => n.startsWith('skm-engine-'));
+    return name !== undefined && (await (await caches.open(name)).keys()).some((r) => r.url.endsWith('.wasm'));
+  });
+  assert(cached, 'the engine is not cached after the install');
+  const seen = await routeEngine(context, heldBack, { noDownload: true });
+  await load(page, url); // reload: the worker is in charge from the first request
+  await expectEngineReply(page);
+  assert(seen.head === 1 && seen.get === 0, `requests: ${JSON.stringify(seen)}`);
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.setOffline(true);
+  await page.evaluate(() => localStorage.removeItem('skm.savedGame')); // a fresh game, no resume offer
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll('select.side option').length > 0);
+  await page.waitForSelector('.board-start:not([hidden])');
+  await expectEngineReply(page);
+  await context.close();
+});
+
+test('engine file missing (HTTP 404): reported at once as unavailable', async ({ browser, url }) => {
+  const { page, context } = await newPage(browser, 'desktop');
+  const seen = await routeEngine(context, (route) => route.fulfill({ status: 404 }));
+  await load(page, url);
+  await expectEngineUnavailable(page, seen);
+  await context.close();
+});
+
+test('engine unreachable offline with nothing cached: reported at once as unavailable', async ({ browser, url }) => {
+  const { page, context } = await newPage(browser, 'desktop');
+  const seen = await routeEngine(context, (route) => route.abort('internetdisconnected'));
+  await load(page, url);
+  await expectEngineUnavailable(page, seen);
+  await context.close();
+});
+
 // --- resume a game after the page was closed (skm.savedGame) -----------------------------
 
 const movesText = (page) => page.locator('.move-list').innerText();

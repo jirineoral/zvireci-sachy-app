@@ -55,8 +55,8 @@ export const VIEWPORTS = {
  */
 export const OUT_OF_SEASON = '2026-10-15T12:00:00';
 
-export async function newPage(browser, viewport, { local = null, intro = false, date = process.env.UI_DATE ?? OUT_OF_SEASON } = {}) {
-  const context = await browser.newContext({ ...VIEWPORTS[viewport], locale: 'cs-CZ', serviceWorkers: 'block' });
+export async function newPage(browser, viewport, { local = null, intro = false, date = process.env.UI_DATE ?? OUT_OF_SEASON, serviceWorkers = 'block' } = {}) {
+  const context = await browser.newContext({ ...VIEWPORTS[viewport], locale: 'cs-CZ', serviceWorkers });
   await context.clock.setFixedTime(new Date(date.length === 10 ? `${date}T12:00:00` : date));
   await context.addInitScript(
     ([seed, skipIntro]) => {

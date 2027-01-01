@@ -1,3 +1,14 @@
+# Engine given up on a slow network, 2027-01-02 (branch `burner/engine-pomala-sit`): committed, NOT deployed
+
+- **Cause:** `precheckWasm` (`src/engine.ts`) treated a HEAD request with no answer in 5 s as "engine unavailable", also
+  with the engine already cached, although the load itself has 90 s.
+- **Fix:** after the timeout the app goes on to the normal load (the service worker serves a cached `.wasm` first). A 404,
+  an HTML fallback, a wrong size and being offline with nothing cached are handled as before.
+- **Tests** (`scripts/test-ui.mjs`): HEAD held with and without cache (both failed on the old code), 404, offline. The
+  cache test needs `sw.js`, so `test:ui` now runs `build-sw` too. `test:ui` 46 + 5, `test:offline` and `build` passed.
+- **Known trade-off:** HEAD slower than 5 s AND the file really missing is now reported after about 95 s (measured), not
+  after 5 s. Not tried on a real phone or a real slow network.
+
 # Flaky read-aloud UI test "the pawns' pass is read", 2027-01-01 (branch `burner/hlas-pesci-0101`): test only, nothing to deploy
 
 **The 30 s timeout was a bug of the test, not of the game.** In the mini-game the opponent answers after 550 ms

@@ -27,14 +27,40 @@ export async function startPreview(outDir = 'dist') {
   };
 }
 
-/** Launches the installed Edge (default) or Chrome. */
+/**
+ * playwright-core's own `--disable-features` list (1.66.1, chromiumSwitches.ts). Chromium reads only the
+ * last `--disable-features` on the command line, so ours must repeat it; when it still matches, Playwright's
+ * flag is dropped and ours is the only one (after an upgrade ours, being last, still wins).
+ */
+const PLAYWRIGHT_DISABLED =
+  'AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,' +
+  'LensOverlay,MediaRouter,PaintHolding,SuppressFullscreenFromUnfocusedView,ThirdPartyStoragePartitioning,' +
+  'AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,' +
+  'AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion';
+
+/** No sync, extensions or implicit sign-in in the test browser; it keeps drawing when its window is covered. */
+const ISOLATION_ARGS = [
+  '--disable-sync',
+  '--disable-extensions',
+  '--no-default-browser-check',
+  '--disable-backgrounding-occluded-windows',
+  `--disable-features=${PLAYWRIGHT_DISABLED},msImplicitSignin,CalculateNativeWinOcclusion`,
+];
+
+/** Launches the installed Edge (default) or Chrome, on a temporary profile Playwright deletes on close. */
 export function launchBrowser() {
   const executablePath = process.env.UI_BROWSER_PATH;
   const channel = executablePath ? undefined : process.env.UI_BROWSER === 'chrome' ? 'chrome' : 'msedge';
   const headless = process.env.UI_HEADED !== '1';
   // Headless tests must not depend on the PC's sound device: on a busy PC it failed under them ("The
   // AudioContext encountered an error from the audio device"), a page error that fails the test.
-  return chromium.launch({ channel, executablePath, headless, args: headless ? ['--disable-audio-output'] : [] });
+  return chromium.launch({
+    channel,
+    executablePath,
+    headless,
+    ignoreDefaultArgs: [`--disable-features=${PLAYWRIGHT_DISABLED}`],
+    args: [...ISOLATION_ARGS, ...(headless ? ['--disable-audio-output'] : [])],
+  });
 }
 
 export const VIEWPORTS = {

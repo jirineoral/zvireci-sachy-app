@@ -40,6 +40,8 @@ export interface GameRecord {
   level?: number;
   /** Phase 14: how the game came about. Absent in old records (= play). */
   mode?: GameMode;
+  /** „Zkus to lépe“: ply indexes of the mistakes already solved. Absent in old records. */
+  betterSolved?: number[];
 }
 
 export type GameMode = 'play' | 'campaign' | 'training' | 'two' | 'friend';

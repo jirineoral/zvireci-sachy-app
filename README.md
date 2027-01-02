@@ -40,6 +40,7 @@ npm run build
 ```powershell
 npm run check:lessons   # mechanical checks of the lesson data (FENs, answers, stars, text lint)
 npm run test:lessons    # the lesson runner driven through every lesson in node
+npm run test:better-move # „Zkus to lépe“: which positions, which move is good enough
 ```
 
 ## Engine
@@ -75,6 +76,18 @@ written for a young club player. Texts are templates in `src/commentary.ts` (ton
 its header), chosen deterministically per ply from the move's situation (chess.js flags)
 and the feedback glyph; mistakes name the engine's better move. No engine runs during
 the review.
+
+## Zkus to lépe (own mistakes)
+
+In the review of a game, `Zkus to lépe` puts the child in the positions just before their own
+`?` and `??` moves, the biggest loss of winning chances first, at most five per game (a game
+not analysed yet is analysed first). No arrow while searching. The engine's move is accepted,
+and so is any move practically as good: at most `BETTER_MAX_CHANCE_LOSS` (0.05, half of the
+smallest marked mistake) below it in winning chances; when the best move mates, the other one
+has to mate too (`src/better-move.ts`). After the second miss a hint is offered, then the
+solution. Solved positions are remembered with the saved game (`betterSolved`). Two-player
+games and imports without a known colour say why there is nothing to do; without the engine
+nothing is accepted. `npm run test:better-move` checks the rules, `npm run test:ui` the flow.
 
 ## Intro and splash
 

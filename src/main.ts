@@ -112,6 +112,8 @@ app.innerHTML = `
       <button type="button" class="review-last" aria-label="Na konec">⏭</button>
     </div>
     <button type="button" class="analyse" hidden>Analyzovat partii</button>
+    <button type="button" class="better-open" hidden>Zkus to lépe</button>
+    <div class="better-panel" hidden></div>
     <div class="puzzle-panel" hidden></div>
     <div class="endgame-panel" hidden></div>
     <div class="lesson-panel" hidden></div>
@@ -236,6 +238,8 @@ controller = new GameController(
     },
     analyseButton: requireElement<HTMLButtonElement>(app, '.analyse'),
     evalBar: requireElement<HTMLElement>(app, '.eval-bar'),
+    betterButton: requireElement<HTMLButtonElement>(app, '.better-open'),
+    betterPanel: requireElement<HTMLElement>(app, '.better-panel'),
     resignButton: requireElement<HTMLButtonElement>(app, '.resign'),
     startButton: requireElement<HTMLButtonElement>(app, '.board-start'),
   },
@@ -294,7 +298,8 @@ controller = new GameController(
       black: pieceSets?.animalOf('b')?.name ?? 'černý',
     }),
     onGameRecord: (record) => {
-      record.mode = game.isRemote ? 'friend' : endgamePanel.current ? 'training' : campaignOpponent ? 'campaign' : pieceSets?.colorPreference === 'two' ? 'two' : 'play';
+      // A record that has its mode keeps it: analysing a saved two-player game must not turn it into yours.
+      record.mode ??= game.isRemote ? 'friend' : endgamePanel.current ? 'training' : campaignOpponent ? 'campaign' : pieceSets?.colorPreference === 'two' ? 'two' : 'play';
       if (game.isRemote) friendPanel.onGameOver();
       void saveGame(record);
       campaignHooks?.afterGame(record);
@@ -307,6 +312,12 @@ controller = new GameController(
         }
         else play('loss');
       }
+    },
+    onBetterStart: () => onBoardStart(),
+    onBetterProgress: (record) => void saveGame(record),
+    onBetterResult: (good) => {
+      if (good) play('puzzle-solved');
+      else play('lesson-wrong', 0.7);
     },
     onGameLoaded: (record) => {
       const human = record.mode === 'two' ? null : record.humanColor; // two people: nobody is "ty"
@@ -378,6 +389,7 @@ const endgamePanel = buildEndgamePanel({
 requireElement<HTMLButtonElement>(app, '.endgames').addEventListener('click', async () => {
   if (!(await mayLeaveGame())) return; // U1 F4: a curious tap no longer throws a game away
   puzzlePanel.close();
+  game.closeBetter();
   endgamePanel.open();
 });
 

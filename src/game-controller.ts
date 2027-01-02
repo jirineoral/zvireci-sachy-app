@@ -27,6 +27,21 @@ import { analyseGame, type AnalysisHandle } from './analysis';
 import { newGameId, replayRecord, resultOf, type GameRecord } from './games';
 import type { SavedGame } from './saved-game';
 import { renderEvalBar } from './ui/eval-bar';
+import { renderBetterPanel } from './ui/better-panel';
+import {
+  betterView,
+  findBestSan,
+  isAnalysed,
+  judgeAttempt,
+  selectPositions,
+  solvedPlies,
+  storedBestSan,
+  type Analyse,
+  type BetterAction,
+  type BetterPhase,
+  type BetterPosition,
+  type BetterView,
+} from './better-move';
 import { populateControls, renderControls } from './ui/controls';
 import { renderMoveList } from './ui/move-list';
 import { promptPromotion, type PromotionPiece } from './ui/promotion-dialog';
@@ -56,6 +71,9 @@ export interface GameControllerElements {
   /** Phase 9: whole-game analysis button (in the review) and the eval bar beside the board. */
   analyseButton: HTMLButtonElement;
   evalBar: HTMLElement;
+  /** „Zkus to lépe“: its button in the review and the panel it opens. */
+  betterButton: HTMLButtonElement;
+  betterPanel: HTMLElement;
   /** `Vzdát`: shown during a game against the computer; two clicks end it as a loss. */
   resignButton: HTMLButtonElement;
   /** U1: the big `▶ Hrát` over the empty middle of the board, shown only before the game starts. */
@@ -87,6 +105,10 @@ export interface GameControllerOptions {
   sideNames: () => { white: string; black: string };
   /** A game just ended (or its analysis finished): persist it. */
   onGameRecord: (record: GameRecord) => void;
+  /** „Zkus to lépe“ opened (the view brings the board up); a solved position to keep; a judged move. */
+  onBetterStart: () => void;
+  onBetterProgress: (record: GameRecord) => void;
+  onBetterResult: (good: boolean) => void;
   /** A saved/pasted game was opened in the review (the view shows its players). */
   onGameLoaded: (record: GameRecord) => void;
   /**
@@ -149,6 +171,23 @@ interface PuzzleState {
 
 export type EngineState = 'loading' | 'ready' | 'failed';
 
+/** „Zkus to lépe“: a sub-state of the review. */
+interface BetterState {
+  phase: BetterPhase;
+  /** The review ply to go back to. */
+  returnPly: number;
+  /** The player's mistakes offered for this game, and those of them in this run. */
+  top: BetterPosition[];
+  queue: number[];
+  index: number;
+  wrong: number;
+  hinted: boolean;
+  /** The move on the board while it is judged, or the accepted one (SAN). */
+  attempt: string | null;
+  bestSan: string | null;
+  foundBest: boolean;
+}
+
 /** Result of the pre-move analysis (A): what the engine thought before the human moved. */
 interface PreMoveInfo {
   fen: string;
@@ -202,6 +241,8 @@ export class GameController {
   private record: GameRecord | null = null;
   private gameAnalysis: AnalysisHandle | null = null;
   private analysisProgress: string | null = null;
+  /** „Zkus to lépe“ is open over the review, or null. */
+  private better: BetterState | null = null;
   /** Phase 10: the puzzle being solved, or null. */
   private puzzle: PuzzleState | null = null;
   private puzzleTimer: number | null = null;
@@ -294,12 +335,15 @@ export class GameController {
     els.analyseButton.addEventListener('click', () => {
       void this.analyseGame().catch((err) => console.error('analyseGame failed', err));
     });
+    els.betterButton.addEventListener('click', () => {
+      void this.startBetter().catch((err) => console.error('startBetter failed', err));
+    });
     bindReviewControls(els.reviewControls, {
       onFirst: () => this.reviewGo(0),
       onPrev: () => this.reviewGo((this.reviewPly ?? 0) - 1),
       onNext: () => this.reviewGo((this.reviewPly ?? 0) + 1),
       onLast: () => this.reviewGo(this.chess.history().length),
-      isActive: () => this.reviewPly !== null,
+      isActive: () => this.reviewPly !== null && this.better === null,
     });
 
     this.watchEngine(engine);
@@ -319,6 +363,7 @@ export class GameController {
     this.preMove = null;
     this.reviewPly = null;
     this.record = null;
+    this.better = null;
     this.clearPuzzle();
     this.resigned = false;
     this.training = false;
@@ -351,6 +396,7 @@ export class GameController {
     }
     this.endLesson();
     this.leaveRemote();
+    this.better = null;
     this.clearPuzzle();
     this.disarmResign();
     this.twoPlayer = saved.twoPlayer;
@@ -438,6 +484,7 @@ export class GameController {
     this.preMove = null;
     this.record = null;
     this.reviewPly = null;
+    this.better = null;
     this.clearPuzzle();
     this.leaveRemote();
     this.resigned = false;
@@ -471,6 +518,7 @@ export class GameController {
     this.plies = sans.map(() => null);
     this.preMove = null;
     this.reviewPly = null;
+    this.better = null;
     this.clearPuzzle();
     this.resigned = false;
     this.training = false;
@@ -617,6 +665,7 @@ export class GameController {
     const t = await this.beginTransition();
     if (t !== this.transition) return null;
     this.leaveRemote();
+    this.better = null;
     this.clearPuzzle();
     this.disarmResign();
     this.chess.reset();
@@ -682,6 +731,8 @@ export class GameController {
     this.els.reviewButton.hidden = true;
     renderReviewControls(this.els.reviewControls, { active: false, ply: 0, plies: 0 });
     this.els.analyseButton.hidden = true;
+    this.els.betterButton.hidden = true;
+    renderBetterPanel(this.els.betterPanel, null, () => undefined);
     renderEvalBar(this.els.evalBar, { visible: false, cp: null, orientation: 'white' });
     const material = capturedMaterial(new Chess(), this.chess);
     renderSpectators(this.els.spectators, { humanColor: 'w', bubbles: { white: null, black: null }, outcome: null, material });
@@ -697,6 +748,7 @@ export class GameController {
     this.preMove = null;
     this.record = null;
     this.reviewPly = null;
+    this.better = null;
     this.clearPuzzle();
     this.puzzle = { moves, index: 0, hint: 0, attempts: 0, message: 'start' };
     this.resigned = false;
@@ -839,6 +891,7 @@ export class GameController {
     for (const san of record.sans) this.chess.move(san);
     this.plies = record.plies.map((p) => (p ? { ...p } : null));
     this.record = record;
+    this.better = null;
     this.resigned = false;
     this.training = false;
     this.preMove = null;
@@ -1009,6 +1062,237 @@ export class GameController {
     if (wasThinking) this.afterPositionChange(); // restarts the search with the new settings
   }
 
+  // ---- „Zkus to lépe“ -----------------------------------------------------------------------
+
+  /** Opens it over the review of the game on the board, analysing the game first if needed. */
+  async startBetter(): Promise<void> {
+    if (this.reviewPly === null || this.better !== null || !this.record || this.gameAnalysis !== null) return;
+    const t = await this.beginTransition();
+    if (t !== this.transition || this.reviewPly === null || this.better !== null || !this.record) return;
+    const state: BetterState = { phase: 'analysing', returnPly: this.reviewPly, top: [], queue: [], index: 0, wrong: 0, hinted: false, attempt: null, bestSan: null, foundBest: false };
+    this.better = state;
+    this.options.onBetterStart();
+    await this.prepareBetter(state);
+  }
+
+  private async prepareBetter(state: BetterState): Promise<void> {
+    const record = this.record!;
+    if (record.mode === 'two') state.phase = 'two';
+    else if (record.humanColor === null) state.phase = 'unknown';
+    else if (!isAnalysed(record)) {
+      if (this.engineState !== 'ready') state.phase = 'engine';
+      else {
+        state.phase = 'analysing';
+        await this.analyseGame();
+        if (this.better !== state) return; // left meanwhile
+        if (this.record && isAnalysed(this.record)) this.chooseBetter(state, false);
+        else state.phase = 'engine'; // stopped (the engine failed, a setting changed): offer to start again
+      }
+    } else this.chooseBetter(state, false);
+    this.refreshView();
+  }
+
+  /** The run: the unsolved ones of the top mistakes, or all of them again. */
+  private chooseBetter(state: BetterState, all: boolean): void {
+    const record = this.record!;
+    state.top = selectPositions(record);
+    const solved = new Set(all ? [] : solvedPlies(record));
+    state.queue = state.top.map((p) => p.ply).filter((ply) => !solved.has(ply));
+    state.index = 0;
+    if (state.top.length === 0) state.phase = 'none';
+    else if (state.queue.length === 0) state.phase = 'allSolved';
+    else this.showBetterPosition(state);
+  }
+
+  private showBetterPosition(state: BetterState): void {
+    const ply = state.queue[state.index];
+    state.phase = 'try';
+    state.wrong = 0;
+    state.hinted = false;
+    state.attempt = null;
+    state.foundBest = false;
+    state.bestSan = this.record ? storedBestSan(this.record, ply) : null;
+    this.reviewPly = ply;
+  }
+
+  /** Back to the review where it was (also stops a running analysis or judging). */
+  closeBetter(): void {
+    const state = this.better;
+    if (!state) return;
+    this.better = null;
+    this.reviewPly = state.returnPly;
+    void this.beginTransition()
+      .then((t) => {
+        if (t === this.transition) this.refreshView();
+      })
+      .catch((err) => console.error('closeBetter failed', err));
+    this.refreshView();
+  }
+
+  private betterAction(action: BetterAction): void {
+    const state = this.better;
+    if (!state) return;
+    switch (action) {
+      case 'close':
+        this.closeBetter();
+        return;
+      case 'start':
+        void this.prepareBetter(state).catch((err) => console.error('prepareBetter failed', err));
+        return;
+      case 'hint':
+        void this.revealBetter(state, 'try').catch((err) => console.error('hint failed', err));
+        return;
+      case 'solution':
+        void this.revealBetter(state, 'revealed').catch((err) => console.error('solution failed', err));
+        return;
+      case 'next':
+        if (state.phase !== 'solved' && state.phase !== 'revealed') return;
+        if (state.index + 1 < state.queue.length) {
+          state.index++;
+          this.showBetterPosition(state);
+        } else {
+          state.phase = 'summary';
+          state.attempt = null;
+        }
+        break;
+      case 'all':
+      case 'unsolved':
+        this.chooseBetter(state, action === 'all');
+        break;
+    }
+    this.refreshView();
+  }
+
+  /** The hint (circle the piece) or the solution (arrow); both need to know the best move. */
+  private async revealBetter(state: BetterState, next: 'try' | 'revealed'): Promise<void> {
+    if (state.phase !== 'try' || this.engineState !== 'ready') return;
+    if (state.bestSan === null) {
+      const ply = state.queue[state.index];
+      const found = await findBestSan(this.startFen(), this.chess.history().slice(0, ply), this.betterAnalyse(state));
+      if (this.better !== state || found === null || state.phase !== 'try') return;
+      state.bestSan = found;
+    }
+    if (next === 'try') state.hinted = true;
+    else state.phase = 'revealed';
+    this.refreshView();
+  }
+
+  /** Full-strength analysis for the judging; stops answering once anything else took over. */
+  private betterAnalyse(state: BetterState): Analyse {
+    const gen = this.transition;
+    return async (fen) => {
+      if (gen !== this.transition || this.better !== state || this.engineState !== 'ready') return null;
+      const lines = await this.runAnalysis(1, fen);
+      return gen === this.transition && this.better === state ? lines : null;
+    };
+  }
+
+  private async handleBetterMove(from: Square, to: Square): Promise<void> {
+    const state = this.better!;
+    if (state.phase !== 'try' || this.engineState !== 'ready' || this.reviewPly === null) {
+      this.refreshView(); // re-sync: the piece goes back
+      return;
+    }
+    const ply = state.queue[state.index];
+    const history = this.chess.history();
+    const startFen = this.startFen();
+    const prefix = history.slice(0, ply);
+    const shown = positionAt(startFen, history, ply);
+    const candidates = shown.moves({ square: from, verbose: true }).filter((m) => m.to === to);
+    if (candidates.length === 0) {
+      this.refreshView();
+      return;
+    }
+    let promotion: PromotionPiece | undefined;
+    if (candidates[0].promotion) {
+      this.promotionOpen = true;
+      this.refreshView();
+      let choice: PromotionPiece | null = null;
+      try {
+        choice = await promptPromotion(this.els.promotionDialog, shown.turn());
+      } finally {
+        this.promotionOpen = false;
+      }
+      if (choice === null || this.better !== state) {
+        this.refreshView();
+        return;
+      }
+      promotion = choice;
+    }
+    const san = shown.move({ from, to, promotion }).san;
+    state.phase = 'checking';
+    state.attempt = san;
+    this.evaluating = true;
+    this.refreshView();
+    const verdict = await judgeAttempt({ startFen, prefix, san, gameSan: history[ply], bestSan: state.bestSan }, this.betterAnalyse(state));
+    if (this.better !== state) return;
+    this.evaluating = false;
+    if (state.phase !== 'checking') return;
+    if (verdict === null) {
+      state.phase = 'try'; // no answer from the engine: nothing is accepted, nothing is counted
+      state.attempt = null;
+    } else if (verdict.good) {
+      state.phase = 'solved';
+      state.foundBest = verdict.best;
+      if (this.record) {
+        const solved = solvedPlies(this.record);
+        if (!solved.includes(ply)) this.record.betterSolved = [...solved, ply];
+        this.options.onBetterProgress(this.record);
+      }
+      this.options.onBetterResult(true);
+    } else {
+      state.phase = 'try';
+      state.attempt = null;
+      state.wrong++;
+      this.options.onBetterResult(false);
+    }
+    this.refreshView();
+  }
+
+  private betterViewNow(): BetterView | null {
+    const state = this.better;
+    if (!state) return null;
+    const ply = state.queue[state.index];
+    const solved = new Set(this.record ? solvedPlies(this.record) : []);
+    return betterView({
+      phase: state.phase,
+      engine: this.engineState,
+      side: this.humanColor,
+      number: state.index + 1,
+      count: state.queue.length,
+      solved: state.top.filter((p) => solved.has(p.ply)).length,
+      total: state.top.length,
+      wrong: state.wrong,
+      hinted: state.hinted,
+      gameSan: ply === undefined ? null : (this.chess.history()[ply] ?? null),
+      bestSan: state.bestSan,
+      foundBest: state.foundBest,
+    });
+  }
+
+  /** The position being solved: no glyphs, no arrow until the solution is asked for. */
+  private syncBetterBoard(state: BetterState): void {
+    const ply = state.queue[state.index];
+    const onPosition = state.phase === 'try' || state.phase === 'checking' || state.phase === 'solved' || state.phase === 'revealed';
+    const shown = positionAt(this.startFen(), this.chess.history(), onPosition ? ply : this.reviewPly!);
+    let best: { from: Square; to: Square } | null = null;
+    if (onPosition && state.bestSan) {
+      try {
+        best = new Chess(shown.fen()).move(state.bestSan);
+      } catch {
+        best = null;
+      }
+    }
+    if (onPosition && state.attempt) shown.move(state.attempt);
+    const movable = state.phase === 'try' && this.engineState === 'ready';
+    this.board.sync(shown, {
+      orientation: toBoardColor(this.humanColor),
+      movableColor: movable ? toBoardColor(this.humanColor) : null,
+      arrow: state.phase === 'revealed' ? best : null,
+      hints: state.phase === 'try' && state.hinted && best ? [best.from] : [],
+    });
+  }
+
   /** Enters the review of the finished game at the start position. */
   startReview(): void {
     if (this.reviewPly !== null || this.chess.history().length === 0 || !this.status().over) return;
@@ -1035,7 +1319,7 @@ export class GameController {
   }
 
   private reviewGo(ply: number): void {
-    if (this.reviewPly === null) return;
+    if (this.reviewPly === null || this.better !== null) return;
     const clamped = Math.max(0, Math.min(this.chess.history().length, ply));
     if (clamped === this.reviewPly) return;
     this.reviewPly = clamped;
@@ -1183,6 +1467,7 @@ export class GameController {
   }
 
   private async handleUserMove(from: Square, to: Square): Promise<void> {
+    if (this.better) return this.handleBetterMove(from, to); // its position is not the one `this.chess` holds
     if (this.remote && this.chess.turn() !== this.humanColor) return; // the friend's turn (the board already refuses; belt and braces)
     const candidates = this.chess
       .moves({ square: from, verbose: true })
@@ -1459,6 +1744,10 @@ export class GameController {
       this.board.lock();
       return;
     }
+    if (this.better) {
+      this.syncBetterBoard(this.better);
+      return;
+    }
     if (this.reviewPly !== null) {
       const shown = positionAt(this.startFen(), this.chess.history(), this.reviewPly);
       this.board.sync(shown, {
@@ -1489,12 +1778,14 @@ export class GameController {
     const sans = this.chess.history();
     const glyphs = this.plies.map((p) => p?.glyph ?? null);
     renderMoveList(this.els.moveList, sans, glyphs, this.reviewPly, new Chess(this.startFen()).turn() === 'b');
+    const better = this.betterViewNow();
     renderStatus(this.els.status, {
       status,
-      engine: this.engineIndicator(),
+      // The failed engine's usual line ("two players") would be wrong here: the panel explains.
+      engine: better && this.engineState !== 'ready' ? 'ready' : this.engineIndicator(),
       preGame: !this.started && sans.length === 0 && !status.over,
       analysing: this.analysisProgress,
-      puzzle: this.puzzle ? this.puzzleStatusText() : this.starting ? 'Figurky nastupují…' : this.remote && this.remoteWaiting && !status.over ? 'Čekám na kamaráda…' : null,
+      puzzle: better ? better.status : this.puzzle ? this.puzzleStatusText() : this.starting ? 'Figurky nastupují…' : this.remote && this.remoteWaiting && !status.over ? 'Čekám na kamaráda…' : null,
     });
     this.renderControls();
     // U1: before the game the only start control is `▶ Hrát` on the board; `Nová hra` in the
@@ -1509,21 +1800,27 @@ export class GameController {
     this.renderResign(status);
     this.els.reviewButton.hidden = !(status.over && sans.length > 0 && this.reviewPly === null && this.puzzle === null);
     renderReviewControls(this.els.reviewControls, {
-      active: this.reviewPly !== null,
+      active: this.reviewPly !== null && this.better === null,
       ply: this.reviewPly ?? 0,
       plies: sans.length,
     });
     const analysed = this.reviewPly !== null && this.evalAt(this.reviewPly) !== null;
-    this.els.analyseButton.hidden = this.reviewPly === null || this.engineState !== 'ready';
+    this.els.analyseButton.hidden = this.reviewPly === null || this.better !== null || this.engineState !== 'ready';
     this.els.analyseButton.disabled = this.gameAnalysis !== null || (analysed && this.evalAt(sans.length) !== null);
     this.els.analyseButton.textContent = this.gameAnalysis !== null ? 'Analyzuju…' : analysed ? 'Zanalyzováno' : 'Analyzovat partii';
     renderEvalBar(this.els.evalBar, {
-      visible: this.reviewPly !== null && analysed,
+      visible: this.reviewPly !== null && this.better === null && analysed,
       cp: this.reviewPly !== null ? this.evalAt(this.reviewPly) : null,
       orientation: toBoardColor(this.humanColor),
     });
+    this.els.betterButton.hidden = this.reviewPly === null || this.better !== null || this.record === null || sans.length === 0;
+    this.els.betterButton.disabled = this.gameAnalysis !== null;
+    renderBetterPanel(this.els.betterPanel, better, (action) => this.betterAction(action));
     const bubbles: { white: string | null; black: string | null } = { white: null, black: null };
-    if (this.reviewPly !== null) {
+    if (better) {
+      const zvuk = this.options.voiceOf(this.humanColor)?.sound ?? DEFAULT_VOICE.sound;
+      bubbles[this.humanColor === 'w' ? 'white' : 'black'] = better.bubble?.replace('{zvuk}', zvuk) ?? null;
+    } else if (this.reviewPly !== null) {
       const { main, reaction } = commentaryFor(this.startFen(), sans, this.reviewPly, this.plies, this.options.voiceOf);
       for (const b of [main, reaction]) if (b) bubbles[b.speaker === 'w' ? 'white' : 'black'] = b.text;
     } else if (this.puzzle) {

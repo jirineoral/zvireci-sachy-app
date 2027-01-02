@@ -180,7 +180,8 @@ body {
   color: #333;
 }
 
-.analyse {
+.analyse,
+.better-open {
   padding: 6px 10px;
   font: inherit;
   font-size: 0.9rem;
@@ -191,14 +192,16 @@ body {
   cursor: pointer;
 }
 
-.analyse:disabled {
+.analyse:disabled,
+.better-open:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
 /* Puzzle panel (Phase 10); the endgame panel (Phase 13) shares the styling. */
 .puzzle-panel,
-.endgame-panel {
+.endgame-panel,
+.better-panel {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -210,6 +213,8 @@ body {
 }
 
 .puzzle-panel[hidden],
+.better-panel[hidden],
+.better-open[hidden],
 .endgame-panel[hidden] {
   display: none;
 }
@@ -259,6 +264,12 @@ body {
 
 .puzzle-msg.us-error {
   color: #ffa459;
+}
+
+.better-msg {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.35;
 }
 
 /* Endgame position grid (Phase 23): one button per position within a type. */
@@ -1741,6 +1752,7 @@ html.dev-site body::before {
   .puzzle-row button,
   .puzzle-row select,
   .analyse,
+  .better-open,
   .us-file-button,
   .confirm-bar button {
     min-height: 44px;

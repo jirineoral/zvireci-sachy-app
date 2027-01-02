@@ -11,6 +11,7 @@
  * Nothing here talks to the friend relay: the Kamarád test only opens and cancels the card.
  */
 import { readFileSync, readdirSync } from 'node:fs';
+import { Chess } from 'chess.js';
 import { startPreview, launchBrowser, newPage } from './ui-harness.mjs';
 
 const tests = [];
@@ -1479,6 +1480,196 @@ test('read-aloud list: an HTML page instead of the list is dropped from the cach
   await page.click('.lesson-speak');
   await page.waitForFunction(() => window.__clipsStarted === 1, null, { timeout: 10000 });
   assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+// --- „Zkus to lépe“ (own mistakes in the review) -------------------------------------------
+
+const BETTER_LOCAL = { 'skm.intro': 'off', 'skm.sounds': 'off', 'skm.pieceDrop': 'off' };
+const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const MATE_FEN = '6k1/5ppp/8/8/8/8/8/RR4K1 w - - 0 1';
+
+/** A saved game as an older version wrote it: no level, mode, evals or solved positions. */
+const oldGame = (extra = {}) => ({ id: 'better-1', playedAt: Date.now(), startFen: START_FEN, sans: ['e4', 'e5', 'Qh5', 'Nc6', 'Qxe5+', 'Nxe5'], result: '0-1', humanColor: 'w', white: 'kůzlata', black: 'hadi', plies: [null, null, null, null, null, null], source: 'app', ...extra });
+
+/** An analysed game with one marked mistake (1.Kf1 instead of a mate in one). */
+const mateGame = (extra = {}) => oldGame({ startFen: MATE_FEN, sans: ['Kf1'], result: '*', startEvalCp: 9999, startBestSan: 'Ra8#', plies: [{ glyph: '??', betterSan: 'Ra8#', evalCp: 0, bestSan: null }], ...extra });
+
+/** Puts `record` among the saved games and opens it in the review. */
+async function openSaved(page, url, record) {
+  await page.goto(`${url}soukromi.html`);
+  await page.evaluate(
+    (r) =>
+      new Promise((resolve, reject) => {
+        const req = indexedDB.open('skm', 2);
+        req.onupgradeneeded = () => {
+          req.result.createObjectStore('userSets', { keyPath: 'id' });
+          req.result.createObjectStore('games', { keyPath: 'id' }).createIndex('playedAt', 'playedAt');
+        };
+        req.onsuccess = () => {
+          const tx = req.result.transaction('games', 'readwrite');
+          tx.objectStore('games').put(r);
+          tx.oncomplete = () => {
+            req.result.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+        req.onerror = () => reject(req.error);
+      }),
+    record,
+  );
+  await load(page, url);
+  await reopen(page);
+}
+
+async function reopen(page) {
+  await page.click('.buttons .games');
+  await page.click('.games-dialog .games-list .games-open');
+  await page.waitForSelector('.better-open:not([hidden])');
+}
+
+const savedRecord = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const req = indexedDB.open('skm', 2);
+        req.onsuccess = () => {
+          const get = req.result.transaction('games').objectStore('games').get('better-1');
+          get.onsuccess = () => {
+            req.result.close();
+            resolve(get.result);
+          };
+        };
+      }),
+  );
+
+const betterMessage = (page) => page.textContent('.better-msg');
+const waitMessage = (page, part) => page.waitForFunction((p) => document.querySelector('.better-msg')?.textContent.includes(p), part, { timeout: 60000 });
+const arrows = (page) => page.locator('.board svg.cg-shapes line').count();
+const circles = (page) => page.locator('.board svg.cg-shapes circle').count();
+
+/** `UI_SHOTS=<folder>`: a picture of the state, once the pieces and the bubble have settled. */
+const betterShot = (page) => async (name) => {
+  if (!process.env.UI_SHOTS) return;
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${process.env.UI_SHOTS}/${name}.png` });
+};
+
+/** The board brought into view, then a move by two taps. */
+async function tapMove(page, from, to) {
+  await page.evaluate(() => document.querySelector('.stage').scrollIntoView({ block: 'start', behavior: 'instant' }));
+  await clickSquare(page, from);
+  await clickSquare(page, to);
+}
+
+test('Zkus to lépe, phone 390: an old saved game, analysis, two misses, hint, solution, solve, remembered', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'phone390', { local: BETTER_LOCAL });
+  const shot = betterShot(page);
+  await openSaved(page, url, oldGame());
+  await page.evaluate(() => document.querySelector('.better-open').scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await shot('01-review-button');
+  await page.click('.better-open');
+  await waitMessage(page, 'Najdi lepší');
+  assert((await betterMessage(page)).includes('Dxe5+'), `the worst mistake is not first: ${await betterMessage(page)}`);
+  assert((await arrows(page)) === 0 && (await circles(page)) === 0, 'the best move is shown during the search');
+  assert(!(await visible(page, '.review-controls')) && !(await visible(page, '.analyse')), 'review controls still shown');
+  await shot('02-position');
+  await tapMove(page, 'h5', 'h7'); // loses the queen too
+  await waitMessage(page, 'Tohle ještě ne');
+  assert(!(await visible(page, '.better-hint')), 'hint offered after one miss');
+  await tapMove(page, 'h5', 'e5'); // the mistake from the game
+  await waitMessage(page, 'Chceš nápovědu');
+  await shot('03-two-misses');
+  await page.click('.better-hint');
+  await waitMessage(page, 'v kroužku');
+  assert((await circles(page)) === 1 && (await arrows(page)) === 0, 'the hint is not one circle');
+  await shot('04-hint');
+  await page.click('.better-solution');
+  await waitMessage(page, 'zelená šipka');
+  assert((await arrows(page)) === 1, 'no arrow with the solution');
+  await shot('05-solution');
+  assert((await savedRecord(page)).betterSolved === undefined, 'a shown solution counts as solved');
+  await page.click('.better-next');
+  await page.click('.better-close');
+  await page.waitForSelector('.review-controls:not([hidden])');
+  // Again: solve it with the engine's own move, as the analysis stored it.
+  const record = await savedRecord(page);
+  assert(record.plies[3].bestSan, 'the analysis was not saved');
+  const chess = new Chess();
+  for (const san of record.sans.slice(0, 4)) chess.move(san);
+  const best = chess.move(record.plies[3].bestSan);
+  await page.click('.better-open');
+  await waitMessage(page, 'Dxe5+');
+  await tapMove(page, best.from, best.to);
+  await waitMessage(page, 'Výborně');
+  await shot('06-solved');
+  assert((await savedRecord(page)).betterSolved?.includes(4), 'the solved position is not remembered');
+  await page.click('.better-next');
+  await shot('07-after-solved');
+  await load(page, url); // reload: still remembered
+  await reopen(page);
+  await page.click('.better-open');
+  await page.waitForSelector('.better-msg');
+  assert(!(await betterMessage(page)).includes('Dxe5+'), `the solved position is offered again: ${await betterMessage(page)}`);
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('Zkus to lépe: a worse move is refused, another equally good one accepted; summary and again', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'phone390', { local: BETTER_LOCAL });
+  const shot = betterShot(page);
+  await openSaved(page, url, mateGame());
+  await page.click('.better-open');
+  await waitMessage(page, 'Najdi lepší');
+  await tapMove(page, 'a1', 'a7'); // wins, but the mate was there
+  await waitMessage(page, 'Tohle ještě ne');
+  await tapMove(page, 'b1', 'b8'); // the other mate
+  await waitMessage(page, 'stejně dobrý');
+  await shot('08-equally-good');
+  await page.click('.better-next');
+  await waitMessage(page, 'Vyřešené pozice: 1 z 1');
+  await shot('09-summary');
+  await page.click('.better-close');
+  await page.click('.better-open');
+  await waitMessage(page, 'už máš vyřešené');
+  await shot('10-all-solved');
+  await page.click('.better-all');
+  await waitMessage(page, 'Najdi lepší');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+for (const [name, record, part] of [
+  ['no-mistakes', oldGame({ startEvalCp: 0, plies: [0, 1, 2, 3, 4, 5].map(() => ({ glyph: null, betterSan: null, evalCp: 0, bestSan: null })) }), 'žádnou chybu'],
+  ['two-players', oldGame({ mode: 'two' }), 'dva hráči'],
+  ['unknown-colour', oldGame({ humanColor: null, source: 'pgn' }), 'které figurky byly tvoje'],
+]) {
+  test(`Zkus to lépe: ${name} says so`, async ({ browser, url }) => {
+    const { page, context, errors } = await newPage(browser, 'phone390', { local: BETTER_LOCAL });
+    await openSaved(page, url, record);
+    await page.click('.better-open');
+    await waitMessage(page, part);
+    await betterShot(page)(`11-${name}`);
+    await page.click('.better-close');
+    await page.waitForSelector('.review-controls:not([hidden])');
+    assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+    await context.close();
+  });
+}
+
+test('Zkus to lépe without an engine: says so and accepts nothing', async ({ browser, url }) => {
+  const { page, context } = await newPage(browser, 'phone390', { local: BETTER_LOCAL });
+  await context.route(ENGINE_WASM, (route) => route.fulfill({ status: 404, body: '' }));
+  await openSaved(page, url, mateGame());
+  await page.click('.better-open');
+  await waitMessage(page, 'žádný neuznám');
+  await tapMove(page, 'a1', 'a8'); // even the right move
+  await page.waitForTimeout(500);
+  assert((await betterMessage(page)).includes('žádný neuznám'), 'the message changed');
+  assert((await savedRecord(page)).betterSolved === undefined, 'a move was accepted without an engine');
+  assert(!/dva hráči/.test(await statusText(page)), `status offers two players: ${await statusText(page)}`);
+  await betterShot(page)('12-no-engine');
   await context.close();
 });
 

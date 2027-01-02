@@ -1846,6 +1846,56 @@ for (const viewport of ['phoneSE', 'phone390']) {
   });
 }
 
+// Entering and leaving the mode moves the board on a phone. A scroll would make chessground measure it
+// again and hide a stale position, so these two tests click the buttons from the page and never scroll.
+const press = (page, selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
+const notScrolled = async (page, label) => {
+  const y = await page.evaluate(() => window.scrollY);
+  assert(y === 0, `${label}: the page is scrolled (${y})`);
+};
+
+test('Zkus to lépe, then Nová hra: taps land on their squares', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'phone390', { local: { ...BETTER_LOCAL, 'skm.color': 'w' } });
+  await openSaved(page, url, mateGame());
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await press(page, '.better-open');
+  await waitMessage(page, 'Najdi lepší');
+  await page.waitForTimeout(300);
+  await clickSquare(page, 'd4'); // chessground measures the board where the mode put it
+  await press(page, '.buttons .new-game');
+  await page.waitForSelector('.board-start:not([hidden])');
+  await press(page, '.board-start');
+  await page.waitForSelector('.board-start', { state: 'hidden' });
+  await page.waitForTimeout(500);
+  await notScrolled(page, 'new game');
+  await move(page, 'e2', 'e4');
+  await page.waitForFunction(() => document.querySelector('.move-list li > span.san')?.dataset.san === 'e4', null, { timeout: 5000 });
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('Zkus to lépe after a tap on the reviewed board: the right move lands', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'phone390', { local: BETTER_LOCAL });
+  // Not analysed yet: a review without the eval bar, whose going away would resize the board.
+  await openSaved(page, url, oldGame());
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(500);
+  await clickSquare(page, 'd4'); // measured in the review
+  await press(page, '.better-open');
+  await waitMessage(page, 'Najdi lepší');
+  await page.waitForTimeout(500);
+  await notScrolled(page, 'in the mode');
+  const record = await savedRecord(page);
+  const chess = new Chess();
+  for (const san of record.sans.slice(0, 4)) chess.move(san);
+  const best = chess.move(record.plies[3].bestSan);
+  await clickSquare(page, best.from);
+  await clickSquare(page, best.to);
+  await page.waitForFunction(() => document.querySelector('.better-msg')?.textContent.includes('Výborně'), null, { timeout: 5000 });
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
 const devsite = process.argv.includes('--devsite');
 const only = process.argv.slice(2).find((a) => !a.startsWith('--'));
 if (devsite) tests.splice(0, tests.length, ...themeTests);

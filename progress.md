@@ -341,5 +341,8 @@ test:lessons 186, test:ui 17.
   - Next season: Easter (28 Feb - 29 Mar 2027) on branch `seasons-velikonoce`, mechanics, texts and tests done (test:ui 35, test:seasons 637), PLACEHOLDER art. Missing: five painted sheets 1774x887 (kraslice, zajicci, kuratka, beranci, pomlazky), brief in docs/sezona-velikonoce.md on that branch. Do not deploy before the art is in.
 
 ## „Zkus to lépe“ 2027-01-02 (branch `burner/zkus-to-lepe`, NOT merged, NOT deployed)
-- Replay of the player's own `?` / `??` positions from the review (`src/better-move.ts`, README section). test:better-move 10, test:ui 54 + 5, test:lessons 189 green. Waits for an independent review; real phone not tried.
-- After review: analysing an already recorded game only saves it (`onGameAnalysed`), so the campaign and sounds do not count it twice and an old game gets no `mode`; on phones the task, message and buttons sit right under the board; mates longer than 3 moves count like a rook up. test:better-move 11, test:ui 59 + 5.
+- Replay of the player's own `?` / `??` positions from the review (`src/better-move.ts`, README section).
+- After the first review: analysing an already recorded game only saves it (`onGameAnalysed`), so the campaign and sounds do not count it twice and an old game gets no `mode`; on phones the task, message and buttons sit right under the board; mates longer than 3 moves count like a rook up.
+- Last fix: entering or leaving the mode moves the board, so chessground gets a window `resize` (its `chessground.resize` does nothing where ResizeObserver exists; taps landed a row off).
+- State: test:better-move 11, test:lessons 189, test:campaign, test:saved-game 8, test:ui 61 + 5, build:pages + test:offline green. Not tried on a real phone or on the live site.
+- Next: merge and deploy (README, Publishing).

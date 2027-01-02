@@ -7,11 +7,13 @@ import type { BetterAction, BetterView } from '../better-move';
 export function renderBetterPanel(container: HTMLElement, view: BetterView | null, onAction: (action: BetterAction) => void): void {
   container.hidden = view === null;
   // On a phone the mode brings its message and buttons right under the board (app.css). That
-  // moves the board without resizing it, which chessground has to be told about.
+  // moves the board without resizing or scrolling it. Chessground keeps the board's position until
+  // one of those happens (its `chessground.resize` event is only heard without ResizeObserver), so
+  // it gets a window resize; otherwise taps would land a row off.
   const app = container.closest('#app');
   if (app && app.classList.contains('better-mode') !== (view !== null)) {
     app.classList.toggle('better-mode', view !== null);
-    document.body.dispatchEvent(new Event('chessground.resize'));
+    window.dispatchEvent(new Event('resize'));
   }
   const signature = view === null ? '' : JSON.stringify([view.message, view.buttons]);
   if (container.dataset.signature === signature) return;

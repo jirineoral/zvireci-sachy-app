@@ -45,7 +45,7 @@ export const FRIEND_WS: string = __FRIEND_WS__;
 
 export type ServerMessage =
   /** `rematch` = seats that asked for a rematch of this game (relay since 2026-09-26; absent from an older relay). */
-  /** `animal` = the friend's character (relay since 2026-09-30; absent from an older relay, which also refuses `{t:'animal'}`). */
+  /** `animal` = the friend's character (relay since 2027-01-02; absent from an older relay, which also refuses `{t:'animal'}`). */
   | { t: 'state'; seat: Color; sans: string[]; game: number; peer: boolean; rematch?: Color[]; animal?: string | null }
   | { t: 'move'; san: string; ply: number }
   | { t: 'peer'; online: boolean; animal?: string | null }
@@ -76,6 +76,14 @@ export interface FriendSession {
   seen: number;
   /** Our last move until the room is known to have it; kept across a reload so a checkmate played offline still reaches the room. */
   pending?: PendingMove;
+  /** The characters on our board in game `game`, so a reload does not draw new random ones. */
+  chars?: Characters & { game: number };
+}
+
+/** Our character and the computer opponent drawn for our side of the board. */
+export interface Characters {
+  player: string;
+  opponent: string | null;
 }
 
 export const REJOIN_MS = 2 * 60 * 60 * 1000;
@@ -186,6 +194,13 @@ function readPending(v: unknown): PendingMove | undefined {
   return typeof p.san === 'string' && SAN.test(p.san) && isInt(p.ply) && isInt(p.game) ? { san: p.san, ply: p.ply, game: p.game } : undefined;
 }
 
+function readChars(v: unknown): FriendSession['chars'] {
+  if (!v || typeof v !== 'object') return undefined;
+  const c = v as Record<string, unknown>;
+  if (!isInt(c.game) || typeof c.player !== 'string' || !ANIMAL.test(c.player) || !isAnimal(c.opponent)) return undefined;
+  return { game: c.game, player: c.player, opponent: c.opponent };
+}
+
 export function readSession(storage: Storage | null): FriendSession | null {
   try {
     const raw = storage?.getItem(SESSION_KEY);
@@ -195,7 +210,7 @@ export function readSession(storage: Storage | null): FriendSession | null {
     if (!isInt(v.at) || Date.now() - v.at > SESSION_TTL_MS) return null;
     const seen = isInt(v.seen) ? v.seen : v.at;
     const pref = v.pref === 'w' || v.pref === 'b' || v.pref === 'random' ? v.pref : undefined;
-    return { room: v.room, token: v.token, pref, at: v.at, seen, pending: readPending(v.pending) };
+    return { room: v.room, token: v.token, pref, at: v.at, seen, pending: readPending(v.pending), chars: readChars(v.chars) };
   } catch {
     return null;
   }

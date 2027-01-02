@@ -137,8 +137,8 @@ app.innerHTML = `
     <footer class="credits">
       <p class="mission">Pro děti napořád zdarma, bez reklam a bez registrace. Nevedeme účty ani profily:
       nastavení, postup i partie zůstávají jen v tomhle prohlížeči (jen když si načteš partie z chess.com nebo turnaj z Lichess, prohlížeč si je od nich stáhne).
-      Návštěvy počítáme anonymně (Cloudflare), bez cookies. Při hře s kamarádem projdou tahy přes náš server
-      a do 24 hodin od posledního tahu se smažou. Odkaz na zpětnou vazbu otevře formulář Google — vyplň ho s rodičem; verze appky a typ zařízení se do něj předvyplní.</p>
+      Návštěvy počítáme anonymně (Cloudflare), bez cookies. Při hře s kamarádem projdou přes náš server
+      tahy a to, za které zvířátko hraješ; do 24 hodin od poslední aktivity se hra smaže. Odkaz na zpětnou vazbu otevře formulář Google — vyplň ho s rodičem; verze appky a typ zařízení se do něj předvyplní.</p>
       <p class="feedback-line"><a class="feedback-link" href="#" target="_blank" rel="noopener">Napiš mi, co si o tom myslíš →</a> · <a href="soukromi.html">Soukromí</a> <span class="build"></span></p>
       <p class="social-line">Sleduj nás: <a href="https://www.facebook.com/zvirecisachy" target="_blank" rel="noopener">Facebook</a> · <a href="https://www.youtube.com/@zvirecisachy" target="_blank" rel="noopener">YouTube</a> · <a href="https://www.instagram.com/zvirecisachy/" target="_blank" rel="noopener">Instagram</a></p>
       © 2026 Jiří Neoral ·
@@ -278,12 +278,18 @@ controller = new GameController(
     onRemoteStart: (color) => {
       boardMode = 'play';
       endgamePanel.close();
-      pieceSets?.startGame(color);
+      // Only a new game draws characters; catching up on the same one after a dropped
+      // connection keeps them. Folding the settings is the friend panel's `onTogether`.
+      const key = friendPanel.gameKey();
+      if (pieceSets && (key === null || key !== remoteBoard)) {
+        pieceSets.startGame(color, friendPanel.keptCharacters());
+        remoteBoard = key;
+      }
       renderMatchup();
-      onBoardStart(); // the game is on at once (no `Hrát`): settings fold away as for any other start
     },
     onRemoteMove: (san, ply) => friendPanel.onMove(san, ply),
     onRemoteEnd: () => {
+      remoteBoard = null;
       friendPanel.onLeft();
       renderMatchup();
     },
@@ -397,6 +403,8 @@ requireElement<HTMLButtonElement>(app, '.endgames').addEventListener('click', as
 // Play with a friend over a link (Phase 20): the bar under the status line, the `Kamarád` button, `#hra=` on load.
 /** The friend's character as the room last said it (unchecked until the piece sets have loaded). */
 let friendAnimal: string | null = null;
+/** The friend game (room and number) whose characters are on the board. */
+let remoteBoard: string | null = null;
 const friendPanel = buildFriendPanel({
   bar: requireElement<HTMLElement>(app, '.friend-bar'),
   button: requireElement<HTMLButtonElement>(app, '.friend'),
@@ -417,6 +425,7 @@ const friendPanel = buildFriendPanel({
     pieceSets.setRemoteOpponent(id); // checks the id against the game's character lists
     renderMatchup();
   },
+  onTogether: () => onBoardStart(), // no `Hrát` here: the settings fold away and the board comes into view
 });
 
 // Feedback (pilot): a Google Form, opened in a new tab with the build stamp and the device
@@ -870,7 +879,8 @@ void openUserSetStore()
     // computer game either: its `startRemoteGame` would come back 'broken'.
     if (game.isRemote || friendPanel.active) {
       manager.setRemoteOpponent(friendAnimal);
-      manager.startGame(game.humanSide);
+      manager.startGame(game.humanSide, friendPanel.keptCharacters());
+      if (game.isRemote) remoteBoard = friendPanel.gameKey();
       renderMatchup();
     } else {
       void game
@@ -907,6 +917,10 @@ function renderMatchup(): void {
   const manager = pieceSets;
   // Every change of our own character ends up here (selects, theme, own sets, a new draw): tell the friend.
   if (manager) friendPanel.onAnimalChange();
+  // Keep what is drawn for this friend game, so a reload shows the same characters.
+  if (manager?.isLibrary && game.isRemote && remoteBoard !== null && remoteBoard === friendPanel.gameKey()) {
+    friendPanel.keepCharacters({ player: manager.animal, opponent: manager.localOpponent });
+  }
   if (!manager || !manager.isLibrary) {
     matchupEl.textContent = manager ? `Hraješ za ${COLOR_NAME[manager.humanColor]}.` : '';
     return;

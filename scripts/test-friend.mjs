@@ -103,12 +103,15 @@ async function startRelay(dir, port) {
 
 const opened = [];
 
-/** A fresh browser with its own storage; `build` = 'new' or 'old'. */
-async function player(browser, { build: which = 'new', animal, opponent, color = 'w', date, local = {}, relay } = {}) {
+/** A fresh browser with its own storage; `build` = 'new' or 'old'; `viewport` = a phone of another size. */
+async function player(browser, { build: which = 'new', animal, opponent, color = 'w', date, local = {}, relay, viewport } = {}) {
   const seed = { 'skm.intro': 'off', 'skm.pieceDrop': 'off', 'skm.sounds': 'off', 'skm.color': color, 'skm.pieceFamily': 'hlavy', ...local };
   if (animal) seed['skm.animal'] = animal;
   if (opponent) seed['skm.opponent'] = opponent;
   const p = await newPage(browser, 'phone390', { local: seed, ...(date ? { date } : {}) });
+  if (viewport) await p.page.setViewportSize(viewport);
+  // A phone has a share sheet; not every test browser does.
+  await p.context.addInitScript(() => (navigator.share ??= async () => {}));
   const dist = join(WORK, which);
   // An intercepted page has no network address of its own, so the browser asks before it may reach the local relay.
   await p.context.grantPermissions(['local-network-access'], { origin: ORIGIN });
@@ -122,7 +125,6 @@ async function player(browser, { build: which = 'new', animal, opponent, color =
   p.sent = []; // WebSocket frames this player sent
   p.page.on('websocket', (ws) => ws.on('framesent', (f) => p.sent.push(String(f.payload))));
   if (relay) await relay(p.page);
-  p.old = which === 'old';
   opened.push(p);
   return p;
 }
@@ -143,7 +145,20 @@ async function pair(host, guest) {
   const room = await host.page.evaluate(() => JSON.parse(localStorage.getItem('skm.friend')).room);
   await open(guest, `#hra=${room}`);
   for (const p of [host, guest]) await p.page.waitForFunction(() => document.querySelector('.friend-text').textContent.trim().match(/^Hraješ s kamarádem — máš (bílé|černé)\.$/));
+  for (const p of [host, guest]) await settled(p.page);
   return room;
+}
+
+/** Waits for a scroll to the board (the host, as the friend arrives) to end: a tap during it misses. */
+async function settled(page) {
+  let last = null;
+  for (let i = 0; i < 40; i++) {
+    const y = await page.evaluate(() => window.scrollY);
+    if (y === last) return;
+    last = y;
+    await sleep(250);
+  }
+  throw new Error('the page keeps scrolling');
 }
 
 /** What the board shows: both characters, the line above it, and the image of each side's pieces. */
@@ -189,11 +204,11 @@ async function choose(p, selector, value) {
   await p.page.selectOption(selector, value);
 }
 
-async function clickSquare({ page, old }, square) {
+async function clickSquare({ page }, square) {
   await page.locator('.board').scrollIntoViewIfNeeded();
-  // chessground remembers where the board was. The old client does not make it look again when the page
-  // moves as the friend arrives (it did not scroll to the board then), so a tap could miss: a test matter here.
-  if (old) await page.evaluate(() => document.dispatchEvent(new Event('scroll')));
+  // chessground learns about a scroll from its event, a frame later: a tap in the same frame (no finger is
+  // that fast) would be measured against the old place of the board.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const black = await page.evaluate(() => document.querySelector('.board .cg-wrap, .board.cg-wrap')?.classList.contains('orientation-black') ?? false);
   const box = await page.locator('.board').boundingBox();
   const file = square.charCodeAt(0) - 97;
@@ -398,6 +413,130 @@ test('new', 'seasonal characters: shown to a friend with the theme off, and a ra
   const theirSide = v.white === 'mysky' ? 'black' : 'white';
   assert(v[theirSide] === 'slepice' && !v.matchup.includes('Kamarád:'), `a character this game does not have: ${JSON.stringify(v)}`);
   noErrors(host, guest, random, other, plain, xmas);
+});
+
+// --- layout and reconnects ----------------------------------------------------------------
+
+const inViewport = (page, selector) =>
+  page.evaluate((s) => {
+    const el = document.querySelector(s);
+    const r = el.getBoundingClientRect();
+    return !el.hidden && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight;
+  }, selector);
+
+for (const viewport of [{ width: 390, height: 664 }, { width: 375, height: 553 }]) {
+  const size = `${viewport.width}x${viewport.height}`;
+  test('new', `${size}: the link buttons stay on screen until the friend arrives`, async (browser) => {
+    const host = await player(browser, { animal: 'kocky', color: 'w', viewport });
+    await open(host);
+    await host.page.click('button.friend');
+    await host.page.click('.friend-create');
+    await host.page.waitForFunction(() => /Čekám, až ho otevře|Zkopíruj odkaz/.test(document.querySelector('.friend-text').textContent));
+    await sleep(1000); // a smooth scroll would be over
+    for (const b of ['.friend-share', '.friend-copy']) assert(await inViewport(host.page, b), `${b} is off the screen after creating the link`);
+    if (viewport.width === 390) await host.page.screenshot({ path: join(SHOTS, `10-created-${size}.png`) });
+    const room = await host.page.evaluate(() => JSON.parse(localStorage.getItem('skm.friend')).room);
+    const guest = await player(browser, { animal: 'mysky', viewport });
+    await open(guest, `#hra=${room}`);
+    for (const p of [host, guest]) {
+      await p.page.waitForFunction(() => !document.querySelector('details.settings').open);
+      await p.page.waitForFunction(() => {
+        const r = document.querySelector('.board').getBoundingClientRect();
+        return r.top >= -1 && r.bottom <= window.innerHeight + 1;
+      });
+    }
+    for (const p of [host, guest]) await settled(p.page);
+    await play(host, guest, ['e2e4', 'e7e5']); // the first tap lands
+    if (viewport.width === 390) {
+      await host.page.screenshot({ path: join(SHOTS, `11-host-together-${size}.png`) });
+      await guest.page.screenshot({ path: join(SHOTS, `12-guest-together-${size}.png`) });
+    }
+    noErrors(host, guest);
+  });
+}
+
+/** A relay connection the test can cut and give back. */
+function cuttable() {
+  const line = { down: false, cut: null };
+  line.relay = (page) =>
+    page.routeWebSocket(/\/r\//, (ws) => {
+      if (line.down) return ws.close({ code: 1001 });
+      const server = ws.connectToServer();
+      line.cut = async () => {
+        line.down = true;
+        await server.close({ code: 1000 });
+        await ws.close({ code: 1001 });
+      };
+    });
+  return line;
+}
+
+/** The host's connection drops, the guest moves, the host catches up. */
+async function catchUp(line, host, guest, uci) {
+  await line.cut();
+  await host.page.waitForFunction(() => /Spojení vypadlo/.test(document.querySelector('.friend-text').textContent));
+  const n = await plies(guest.page);
+  await clickSquare(guest, uci.slice(0, 2));
+  await clickSquare(guest, uci.slice(2, 4));
+  await guest.page.waitForFunction((want) => document.querySelectorAll('.move-list li > span.san').length === want, n + 1);
+  line.down = false;
+}
+const caughtUp = (p, n) => p.page.waitForFunction((want) => document.querySelectorAll('.move-list li > span.san').length === want, n, { timeout: 20000 });
+
+const SEASON = '2026-12-15';
+
+test('new', 'a random character stays through a dropped connection with a move, and through a reload', async (browser) => {
+  const line = cuttable();
+  const host = await player(browser, { date: SEASON, color: 'w', relay: line.relay }); // seasonal default: random
+  const guest = await player(browser, { date: SEASON, animal: 'mysky', local: { 'skm.season.vanoce': 'off' } });
+  await pair(host, guest);
+  await sleep(800);
+  const mine = (await view(host.page)).white;
+  const check = async (label) => {
+    await sleep(800);
+    const own = (await view(host.page)).white;
+    assert(own === mine, `${label}: own character ${mine} became ${own}`);
+    await shows(guest, mine, 'mysky', `${label}, on the friend's board`);
+  };
+  let n = 0;
+  for (const [ours, theirs] of [['e2e4', 'e7e5'], ['g1f3', 'b8c6'], ['f1c4', 'g8f6']]) {
+    await clickSquare(host, ours.slice(0, 2));
+    await clickSquare(host, ours.slice(2, 4));
+    await caughtUp(guest, n + 1);
+    await catchUp(line, host, guest, theirs);
+    n += 2;
+    await caughtUp(host, n);
+    await check(`after drop ${n / 2}`);
+  }
+  for (let i = 1; i <= 3; i++) {
+    await host.page.reload();
+    await ready(host.page);
+    await caughtUp(host, n);
+    await check(`after reload ${i}`);
+  }
+  noErrors(host, guest);
+});
+
+test('new', 'catching up after a dropped connection leaves the settings and the scroll alone', async (browser) => {
+  const line = cuttable();
+  const host = await player(browser, { animal: 'kocky', color: 'w', relay: line.relay, viewport: { width: 390, height: 664 } });
+  const guest = await player(browser, { animal: 'mysky' });
+  await pair(host, guest);
+  await play(host, guest, ['e2e4']);
+  await host.page.evaluate(() => {
+    document.querySelector('details.settings').open = true;
+    window.scrollTo(0, 500);
+  });
+  await sleep(500);
+  const state = () => host.page.evaluate(() => ({ open: document.querySelector('details.settings').open, y: Math.round(window.scrollY) }));
+  const before = await state();
+  await catchUp(line, host, guest, 'e7e5');
+  await caughtUp(host, 2);
+  await sleep(1000);
+  const after = await state();
+  assert(after.open && Math.abs(after.y - before.y) <= 1, `catching up moved the page: ${JSON.stringify([before, after])}`);
+  await host.page.screenshot({ path: join(SHOTS, '13-host-caught-up-390x664.png') });
+  noErrors(host, guest);
 });
 
 // --- old client, new relay ---------------------------------------------------------------

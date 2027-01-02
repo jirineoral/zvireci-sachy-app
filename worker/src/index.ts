@@ -40,7 +40,7 @@ type Pref = 'w' | 'b' | 'random';
 /** Room → client. */
 type ServerMessage =
   /** `rematch` (added 2026-09-26): the seats that asked for a rematch of this game, so an offer made while the peer was away is not lost. Older clients ignore the field. */
-  /** `animal` (added 2026-09-30): the other player's character (null = none/unknown), so each side shows the friend's own pick. Its presence also tells the client this relay takes `{t:'animal'}`. */
+  /** `animal` (added 2027-01-02): the other player's character (null = none/unknown), so each side shows the friend's own pick. Its presence also tells the client this relay takes `{t:'animal'}`. */
   | { t: 'state'; seat: Seat; sans: string[]; game: number; peer: boolean; rematch: Seat[]; animal: string | null }
   | { t: 'move'; san: string; ply: number }
   | { t: 'peer'; online: boolean; animal?: string | null }

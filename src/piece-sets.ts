@@ -129,8 +129,14 @@ export interface PieceSetManager {
   setColorPreference(pref: ColorPreference): void;
   /** Draws the colour of the next game from the preference (the controller asks for it). */
   drawColor(): Color;
-  /** A new game starts with this colour: re-draws a random opponent, re-applies the styling. */
-  startGame(color: Color): void;
+  /**
+   * A new game starts with this colour: re-draws a random opponent, re-applies the styling.
+   * `keep`: characters already drawn for this game (a game with a friend after a reload) —
+   * a 'random' preference takes them instead of drawing again.
+   */
+  startGame(color: Color, keep?: { player: string; opponent: string | null } | null): void;
+  /** The computer opponent drawn or chosen for our side, whatever a friend's pick shows instead. */
+  readonly localOpponent: string | null;
   /**
    * A game from the last visit is put back: the same colour and, when the character still
    * exists in the current family, the same opponent (else a fresh draw). Nothing is stored.
@@ -462,14 +468,23 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
       if (colorPreference === 'random') return Math.random() < 0.5 ? 'w' : 'b';
       return colorPreference === 'two' ? 'w' : colorPreference;
     },
-    startGame(color: Color): void {
+    startGame(color: Color, keep = null): void {
       humanColor = color;
       deferCharacters = false;
       redrawPlayer = true; // a random player gets a new character every game
+      if (keep && preferredAnimal[slot()] === 'random' && findAnimal(keep.player)) {
+        animal = keep.player;
+        redrawPlayer = false;
+      }
       const lib = library();
       if (lib) animal = resolvePlayer(lib).id; // the theme may have changed since the last game
-      if (preferredOpponent[slot()] === 'random' || forcedOpponent !== null) opponent = pickOpponent();
+      if (preferredOpponent[slot()] === 'random' || forcedOpponent !== null) {
+        opponent = keep && forcedOpponent === null && findAnimal(keep.opponent) ? keep.opponent : pickOpponent();
+      }
       apply();
+    },
+    get localOpponent() {
+      return opponent;
     },
     restoreGame(color: Color, opponentId: string | null, playerId: string | null): void {
       humanColor = color;

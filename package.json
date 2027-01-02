@@ -26,7 +26,7 @@
     "test:friend": "node scripts/test-friend.mjs"
   },
   "dependencies": {
-    "@lichess-org/chessground": "10.1.1",
+    "@lichess-org/chessground": "10.5.0",
     "chess.js": "1.4.0",
     "stockfish": "19.0.2"
   },

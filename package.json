@@ -22,7 +22,8 @@
     "test:campaign": "node scripts/test-campaign.mjs",
     "test:saved-game": "node scripts/test-saved-game.mjs",
     "test:ui": "vite build && node scripts/build-sw.mjs && node scripts/test-ui.mjs && vite build --mode devsite --outDir dist-devsite && node scripts/test-ui.mjs --devsite",
-    "test:offline": "node scripts/test-offline.mjs"
+    "test:offline": "node scripts/test-offline.mjs",
+    "test:friend": "node scripts/test-friend.mjs"
   },
   "dependencies": {
     "@lichess-org/chessground": "10.1.1",

@@ -1163,3 +1163,12 @@ done on 2026-11-12 (`bf75b99`, `c18f956`). This entry covers the rest.
 - **Action:** pin stays at `pillow==13.0.0`, the alert stays open. Re-check when a release after 13.0.0 appears,
   or before any script starts using `ImageMath` or processing images from strangers.
 - Same day: `zstandard` 0.25.0 -> 0.26.0 (needs Python 3.11 or newer; used only by `scripts/build-puzzles.py`).
+
+### 2027-01-02 — Friend game: the friend sees your character (`animal` field)
+
+- **What is sent:** the character id of each player, to the other seat of the same room (`hello.animal`, `{t:'animal'}`).
+  The relay accepts `^[a-z0-9-]{1,24}$` only, keeps it in the socket's attachment (never in storage) and does not log it.
+- **Client:** the id is used only when a character library of the game lists it; anything else changes nothing. It is
+  never put into the page as HTML (the name shown comes from `animals.json` and goes through `textContent`).
+- **Compatibility:** an older client ignores the new fields; a newer client sends `{t:'animal'}` only to a relay whose
+  `state` carries `animal`. Deploy the Worker first, then the site.

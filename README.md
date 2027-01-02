@@ -195,7 +195,8 @@ e.g. začátečník + „mat 1. tahem“. Progress lives in the browser (`skm.pu
 `Kamarád` makes a game and copies its link (`https://zvirecisachy.cz/#hra=<12 random
 characters>`); `Sdílet…` opens the phone's share sheet (WhatsApp, SMS…). The friend opens
 the link and the two boards are paired: each player moves their own colour, sees their own
-piece set, and the bar under the status line says when the other side left or came back. No engine, no
+piece set with the friend's own character on the other
+side (the character id is the only thing sent besides the moves; an id the app does not list is ignored), and the bar under the status line says when the other side left or came back. No engine, no
 move feedback, no take-backs in this mode — `Odveta` after the game swaps colours. Games
 are saved with `mode: 'friend'` and kept out of `Bilance`.
 

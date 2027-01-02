@@ -280,6 +280,7 @@ controller = new GameController(
       endgamePanel.close();
       pieceSets?.startGame(color);
       renderMatchup();
+      onBoardStart(); // the game is on at once (no `Hrát`): settings fold away as for any other start
     },
     onRemoteMove: (san, ply) => friendPanel.onMove(san, ply),
     onRemoteEnd: () => {
@@ -394,6 +395,8 @@ requireElement<HTMLButtonElement>(app, '.endgames').addEventListener('click', as
 });
 
 // Play with a friend over a link (Phase 20): the bar under the status line, the `Kamarád` button, `#hra=` on load.
+/** The friend's character as the room last said it (unchecked until the piece sets have loaded). */
+let friendAnimal: string | null = null;
 const friendPanel = buildFriendPanel({
   bar: requireElement<HTMLElement>(app, '.friend-bar'),
   button: requireElement<HTMLButtonElement>(app, '.friend'),
@@ -407,6 +410,13 @@ const friendPanel = buildFriendPanel({
   applyMove: (san, ply) => game.applyRemoteMove(san, ply),
   waiting: (on) => game.setRemoteWaiting(on),
   leave: () => void game.newGame().catch((err) => console.error('newGame failed', err)),
+  animal: () => (pieceSets?.isLibrary ? pieceSets.animal : null),
+  onPeerAnimal: (id) => {
+    friendAnimal = id;
+    if (!pieceSets) return; // applied once the piece sets have loaded
+    pieceSets.setRemoteOpponent(id); // checks the id against the game's character lists
+    renderMatchup();
+  },
 });
 
 // Feedback (pilot): a Google Form, opened in a new tab with the build stamp and the device
@@ -859,6 +869,7 @@ void openUserSetStore()
     // A friend connection still on its way (`#hra=`, rejoin) must not be superseded by a
     // computer game either: its `startRemoteGame` would come back 'broken'.
     if (game.isRemote || friendPanel.active) {
+      manager.setRemoteOpponent(friendAnimal);
       manager.startGame(game.humanSide);
       renderMatchup();
     } else {
@@ -894,6 +905,8 @@ async function offerResume(saved: SavedGame, introDone: Promise<void>): Promise<
 /** "Ty: kůzlata (bílé) · Soupeř: hadi (černé)" — the resolved pair of the current game. */
 function renderMatchup(): void {
   const manager = pieceSets;
+  // Every change of our own character ends up here (selects, theme, own sets, a new draw): tell the friend.
+  if (manager) friendPanel.onAnimalChange();
   if (!manager || !manager.isLibrary) {
     matchupEl.textContent = manager ? `Hraješ za ${COLOR_NAME[manager.humanColor]}.` : '';
     return;
@@ -902,7 +915,8 @@ function renderMatchup(): void {
   const them = manager.animalOf(manager.humanColor === 'w' ? 'b' : 'w');
   const other = manager.humanColor === 'w' ? 'b' : 'w';
   if (game.isRemote) {
-    matchupEl.textContent = `Ty: ${me?.name ?? '?'} (${COLOR_NAME[manager.humanColor]}) · Kamarád (${COLOR_NAME[other]})`;
+    const friend = manager.remoteOpponent !== null && them?.id === manager.remoteOpponent ? `Kamarád: ${them.name}` : 'Kamarád';
+    matchupEl.textContent = `Ty: ${me?.name ?? '?'} (${COLOR_NAME[manager.humanColor]}) · ${friend} (${COLOR_NAME[other]})`;
     return;
   }
   if (boardMode === 'lesson') {

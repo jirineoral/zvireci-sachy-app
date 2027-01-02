@@ -142,6 +142,15 @@ export interface PieceSetManager {
    * `gameRunning` (when lifting): the running game keeps its characters until the next game starts.
    */
   forceOpponent(id: string | null, gameRunning?: boolean): void;
+  /**
+   * Game with a friend (Phase 20): the other side shows the friend's own pick, seasonal or not,
+   * even when it is the same character as ours. View only: the drawn opponent and the stored
+   * choices stay and come back when null lifts it. The id comes from another device: one that no
+   * character library of the game holds is ignored (nothing changes).
+   */
+  setRemoteOpponent(id: string | null): void;
+  /** The friend's character while the board shows it, else null. */
+  readonly remoteOpponent: string | null;
   /** Same-origin URL of a character's piece image (library families only). */
   characterImage(id: string, variant: 'light' | 'dark', role: 'K' | 'Q' | 'R' | 'B' | 'N' | 'P'): string | null;
   /** Adds or replaces the player's own set as a family and selects it. */
@@ -221,6 +230,7 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
   let humanColor: Color = 'w';
   let opponent: string | null = null; // the drawn/chosen opponent of the current game
   let forcedOpponent: string | null = null; // campaign: overrides the preference while set
+  let remoteOpponent: string | null = null; // a friend's own pick: shown instead of `opponent`
   let appliedPairSet: PieceSet | null = null;
   const seasonId = season?.id ?? '';
   const sKey = (base: string): string => `${base}.${seasonId}`;
@@ -239,6 +249,8 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
   const findAnimal = (id: string | null): Animal | null => choosable().find((a) => a.id === id) ?? null;
   // Rendering never depends on the theme.
   const findAny = (id: string | null): Animal | null => library()?.animals.find((a) => a.id === id) ?? null;
+  // The character on the other side of the board.
+  const shownOpponent = (): string | null => (findAny(remoteOpponent) ? remoteOpponent : opponent);
   // The campaign's character: the standard-theme choice (the ladder has ordinary characters only).
   const standardPlayer = (lib: AnimalLibrary): Animal => {
     const ordinary = lib.animals.filter((a) => a.season === null);
@@ -315,8 +327,9 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
       const player = resolvePlayer(f.library);
       animal = player.id;
       if (!opponentFits(opponent)) opponent = pickOpponent();
-      const white = humanColor === 'w' ? player.id : (opponent ?? player.id);
-      const black = humanColor === 'w' ? (opponent ?? player.id) : player.id;
+      const other = shownOpponent() ?? player.id;
+      const white = humanColor === 'w' ? player.id : other;
+      const black = humanColor === 'w' ? other : player.id;
       removePairLinks();
       appliedPairSet = null;
       ensureAnimalLink(opts.baseUrl, librarySet.library ?? 'animals', white);
@@ -397,7 +410,7 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
     },
     animalOf(color: Color): Animal | null {
       if (!library()) return null;
-      return color === humanColor ? findAny(animal) : findAny(opponent);
+      return color === humanColor ? findAny(animal) : findAny(shownOpponent());
     },
     setFamily(id: string): void {
       if (!families.some((f) => f.id === id)) {
@@ -487,6 +500,16 @@ export async function initPieceSets(opts: PieceSetOptions): Promise<PieceSetMana
       if (lib) animal = resolvePlayer(lib).id; // the campaign plays with the standard-theme character
       if (!deferCharacters) opponent = pickOpponent(); // deferred: the running game keeps its opponent
       apply();
+    },
+    setRemoteOpponent(id: string | null): void {
+      // Only ids of the game's own character lists get in (the id names a stylesheet and a CSS class).
+      if (id !== null && !families.some((f) => f.library?.animals.some((a) => a.id === id))) return;
+      if (id === remoteOpponent) return;
+      remoteOpponent = id;
+      apply();
+    },
+    get remoteOpponent() {
+      return findAny(remoteOpponent) ? remoteOpponent : null;
     },
     characterImage(id, variant, role): string | null {
       const f = family();

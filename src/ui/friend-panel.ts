@@ -47,6 +47,10 @@ export interface FriendPanelDeps {
   waiting: (on: boolean) => void;
   /** `Odejít`: a fresh pre-game against the computer (the controller then calls `onLeft`). */
   leave: () => void;
+  /** Our own character id to show the friend (null outside a character library). */
+  animal: () => string | null;
+  /** The friend's character as the room says it (null = unknown / none; also on leaving). Called before `start`. */
+  onPeerAnimal: (id: string | null) => void;
 }
 
 export interface FriendPanel {
@@ -60,12 +64,16 @@ export interface FriendPanel {
   onMove: (san: string, ply: number) => void;
   /** The game on the board ended (the bar offers a rematch). */
   onGameOver: () => void;
+  /** Our character may have changed (pick, style, theme, a new draw): tell the friend if it did. */
+  onAnimalChange: () => void;
   readonly active: boolean;
 }
 
 const COLOR_NAME: Record<Color, string> = { w: 'bílé', b: 'černé' };
 /** A two-step button falls back to its first label after this long. */
 const CONFIRM_MS = 4000;
+/** Character changes are sent once they settle: stepping through the select must not trip the room's flood guard. */
+const ANIMAL_SEND_MS = 300;
 
 export function buildFriendPanel(deps: FriendPanelDeps): FriendPanel {
   const { bar } = deps;
@@ -91,6 +99,11 @@ export function buildFriendPanel(deps: FriendPanelDeps): FriendPanel {
   let game = 0;
   let sans: string[] = [];
   let peer = false;
+  /** The relay sends characters (and so takes `{t:'animal'}`; an older one would close us for it). */
+  let relayAnimals = false;
+  /** The character the room last got from us (`hello` or `animal`). */
+  let sentAnimal: string | null = null;
+  let animalTimer: number | null = null;
   let connection: Connection = 'closed';
   let reconnectReason: string | undefined;
   let over = false;
@@ -121,6 +134,18 @@ export function buildFriendPanel(deps: FriendPanelDeps): FriendPanel {
     createTimer = leaveTimer = null;
   };
 
+  const syncAnimal = (): void => {
+    if (animalTimer !== null) window.clearTimeout(animalTimer);
+    animalTimer = null;
+    if (!client || !relayAnimals || deps.animal() === sentAnimal) return;
+    animalTimer = window.setTimeout(() => {
+      animalTimer = null;
+      if (!client || !relayAnimals || connection !== 'open') return; // the next `hello` carries it
+      sentAnimal = deps.animal();
+      client.send({ t: 'animal', animal: sentAnimal });
+    }, ANIMAL_SEND_MS);
+  };
+
   const render = (): void => {
     bar.hidden = client === null && !intro;
     bar.classList.toggle('friend-card', intro);
@@ -130,7 +155,7 @@ export function buildFriendPanel(deps: FriendPanelDeps): FriendPanel {
       // U1 Q7: the safety card is the confirmation step before a real online room exists.
       text.textContent =
         'Hraješ s kamarádem, kterého znáš? Odkaz mu pošli s rodičem — kdo odkaz má, může si sednout ke stolu. ' +
-        'Bez chatu a bez jmen, posílají se jen tahy a do 24 hodin od posledního tahu se smažou.' +
+        'Bez chatu a bez jmen: posílají se jen tahy a to, za které zvířátko kdo hraje. Do 24 hodin od posledního tahu se hra smaže.' +
         (createArmed ? ' Rozehraná partie tím skončí — opravdu?' : '');
       createBtn.textContent = createArmed ? 'Ano, vytvořit odkaz' : 'Vytvořit odkaz';
       for (const b of [copyBtn, shareBtn, rematchBtn, leaveBtn]) b.hidden = true;
@@ -168,6 +193,8 @@ export function buildFriendPanel(deps: FriendPanelDeps): FriendPanel {
     game = 0;
     sans = [];
     peer = false;
+    relayAnimals = false;
+    deps.onPeerAnimal(null);
     over = false;
     rematchAsked = false;
     rematchOffered = false;
@@ -205,6 +232,9 @@ export function buildFriendPanel(deps: FriendPanelDeps): FriendPanel {
     if (msg.t === 'state') {
       if (client) touchSession(storage, client.session);
       peer = msg.peer;
+      relayAnimals = msg.animal !== undefined;
+      // Only a present friend's pick replaces the last one known (away = the room does not know it).
+      if (msg.animal !== undefined && (msg.peer || msg.animal !== null)) deps.onPeerAnimal(msg.animal);
       const roomSans = reconcile(msg);
       const sameGame = msg.game === game && msg.seat === seat && roomSans.length === sans.length && roomSans.every((s, i) => s === sans[i]);
       game = msg.game;
@@ -232,6 +262,7 @@ export function buildFriendPanel(deps: FriendPanelDeps): FriendPanel {
           })
           .catch((err) => console.error('startRemoteGame failed', err));
       }
+      syncAnimal(); // our character may have changed since the `hello` (the piece sets load later)
       // The room remembers a rematch offer made while one of us was away (older relays do not send it).
       if (msg.rematch) {
         rematchAsked = msg.rematch.includes(msg.seat);
@@ -254,7 +285,10 @@ export function buildFriendPanel(deps: FriendPanelDeps): FriendPanel {
       client?.resync();
     } else if (msg.t === 'peer') {
       peer = msg.online;
+      if (msg.online && msg.animal !== undefined) deps.onPeerAnimal(msg.animal);
       if (client) touchSession(storage, client.session);
+    } else if (msg.t === 'animal') {
+      deps.onPeerAnimal(msg.animal);
     } else if (msg.t === 'rematch') {
       rematchOffered = true;
     } else if (msg.t === 'full') {
@@ -281,6 +315,8 @@ export function buildFriendPanel(deps: FriendPanelDeps): FriendPanel {
       onConnection: (state, reason) => {
         if (gen !== generation) return;
         connection = state;
+        // Only a room that has just sent characters gets `{t:'animal'}` (an older one would close us for it).
+        if (state !== 'open') relayAnimals = false;
         reconnectReason = state === 'reconnecting' ? reason : undefined;
         if (state === 'closed') {
           if (reason === 'expired') note = 'Hra vypršela (24 hodin bez tahu).';
@@ -291,7 +327,7 @@ export function buildFriendPanel(deps: FriendPanelDeps): FriendPanel {
         }
         render();
       },
-    });
+    }, () => (sentAnimal = deps.animal()));
     render();
   };
 
@@ -381,6 +417,7 @@ export function buildFriendPanel(deps: FriendPanelDeps): FriendPanel {
       over = true;
       render();
     },
+    onAnimalChange: syncAnimal,
     get active() {
       return client !== null;
     },

@@ -83,8 +83,9 @@ In the review of a game, `Zkus to lépe` puts the child in the positions just be
 `?` and `??` moves, the biggest loss of winning chances first, at most five per game (a game
 not analysed yet is analysed first). No arrow while searching. The engine's move is accepted,
 and so is any move practically as good: at most `BETTER_MAX_CHANCE_LOSS` (0.05, half of the
-smallest marked mistake) below it in winning chances; when the best move mates, the other one
-has to mate too (`src/better-move.ts`). After the second miss a hint is offered, then the
+smallest marked mistake) below it in winning chances; when the best move mates within three
+moves, the other one has to mate too, and a longer mate counts like a rook up
+(`src/better-move.ts`). After the second miss a hint is offered, then the
 solution. Solved positions are remembered with the saved game (`betterSolved`). Two-player
 games and imports without a known colour say why there is nothing to do; without the engine
 nothing is accepted. `npm run test:better-move` checks the rules, `npm run test:ui` the flow.

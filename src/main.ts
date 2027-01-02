@@ -298,8 +298,7 @@ controller = new GameController(
       black: pieceSets?.animalOf('b')?.name ?? 'černý',
     }),
     onGameRecord: (record) => {
-      // A record that has its mode keeps it: analysing a saved two-player game must not turn it into yours.
-      record.mode ??= game.isRemote ? 'friend' : endgamePanel.current ? 'training' : campaignOpponent ? 'campaign' : pieceSets?.colorPreference === 'two' ? 'two' : 'play';
+      record.mode = game.isRemote ? 'friend' : endgamePanel.current ? 'training' : campaignOpponent ? 'campaign' : pieceSets?.colorPreference === 'two' ? 'two' : 'play';
       if (game.isRemote) friendPanel.onGameOver();
       void saveGame(record);
       campaignHooks?.afterGame(record);
@@ -313,6 +312,7 @@ controller = new GameController(
         else play('loss');
       }
     },
+    onGameAnalysed: (record) => void saveGame(record),
     onBetterStart: () => onBoardStart(),
     onBetterProgress: (record) => void saveGame(record),
     onBetterResult: (good) => {

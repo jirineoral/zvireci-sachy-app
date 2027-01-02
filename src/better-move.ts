@@ -22,11 +22,16 @@ export const BETTER_MAX_POSITIONS = 5;
  */
 export const BETTER_MAX_CHANCE_LOSS = 0.05;
 /**
- * Winning chances are capped at ±1000 cp, so they cannot tell a forced mate from a big
- * material lead. When the best move mates, the other move has to mate too, at most this
- * many moves later.
+ * A short mate (this many moves at most, the move itself included) is something a child
+ * should find: the other move has to mate too, at most BETTER_MATE_SLACK moves later.
  */
+export const BETTER_SHORT_MATE = 3;
 export const BETTER_MATE_SLACK = 2;
+/**
+ * A longer mate is no such lesson, and the short search sees it in one line and not in the
+ * next. It counts as being this far ahead (a rook), so any move that clearly wins passes.
+ */
+export const BETTER_LONG_MATE_CP = 500;
 /** Mate-normalised scores are ±(MATE_SCORE - moves); anything this close to it is a mate. */
 const MATE_ZONE = MATE_SCORE - 500;
 
@@ -87,7 +92,9 @@ export function storedBestSan(record: Analysed, ply: number): string | null {
 /** Both scores from the mover's point of view, each for the position after the move. */
 export function isAsGood(bestScore: number, score: number): boolean {
   if (score >= bestScore) return true;
-  if (bestScore >= MATE_ZONE) return score >= bestScore - BETTER_MATE_SLACK;
+  // Scores are of the position after the move: a mate in n reads MATE_SCORE - (n - 1).
+  if (bestScore > MATE_SCORE - BETTER_SHORT_MATE) return score >= bestScore - BETTER_MATE_SLACK;
+  if (bestScore >= MATE_ZONE) bestScore = BETTER_LONG_MATE_CP;
   return winningChances(bestScore) - winningChances(score) <= BETTER_MAX_CHANCE_LOSS;
 }
 

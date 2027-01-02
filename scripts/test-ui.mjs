@@ -1673,6 +1673,179 @@ test('Zkus to lépe without an engine: says so and accepts nothing', async ({ br
   await context.close();
 });
 
+/** Names the sound effects the app starts (`window.__sounds`). */
+const recordSounds = (context) =>
+  context.addInitScript(() => {
+    window.__sounds = [];
+    const fetch = window.fetch;
+    window.fetch = async (...args) => {
+      const res = await fetch(...args);
+      const name = /sounds\/([\w-]+)\./.exec(String(args[0]?.url ?? args[0]))?.[1];
+      if (name) {
+        const read = res.arrayBuffer.bind(res);
+        res.arrayBuffer = async () => Object.assign(await read(), { soundName: name });
+      }
+      return res;
+    };
+    const decode = BaseAudioContext.prototype.decodeAudioData;
+    BaseAudioContext.prototype.decodeAudioData = async function (data) {
+      const name = data.soundName;
+      return Object.assign(await decode.call(this, data), { soundName: name });
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      window.__sounds.push(this.buffer?.soundName);
+      return start.apply(this, args);
+    };
+  });
+
+const campaignOf = async (page) => JSON.parse((await storageOf(page, 'skm.campaign')) ?? '{"defeated":[],"losses":{}}');
+const lossCount = async (page) => Object.values((await campaignOf(page)).losses).reduce((a, b) => a + b, 0);
+
+async function startCampaignGame(page) {
+  await page.click('.buttons .campaign');
+  await page.click('dialog.campaign-dialog[open] .campaign-play');
+  await page.waitForSelector('.campaign-bar:not([hidden])');
+  await page.waitForSelector('.board-start', { state: 'hidden' });
+}
+
+/** `Zkus to lépe` until the analysis it starts has finished. */
+async function analyseByBetter(page) {
+  await page.click('.better-open');
+  await page.waitForFunction(() => {
+    const text = document.querySelector('.better-msg')?.textContent ?? '';
+    return text !== '' && !text.startsWith('Nejdřív');
+  }, null, { timeout: 60000 });
+}
+
+test('Zkus to lépe after a campaign loss: the loss is not counted (or heard) again', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop', { local: { ...BETTER_LOCAL, 'skm.sounds': 'on', 'skm.color': 'w' } });
+  await recordSounds(context);
+  await load(page, url);
+  await startCampaignGame(page);
+  await move(page, 'e2', 'e4');
+  await page.waitForFunction(() => document.querySelectorAll('.move-list li > span.san').length >= 2, null, { timeout: 30000 });
+  await page.click('.buttons .resign');
+  await page.click('.buttons .resign');
+  await page.waitForFunction(() => window.__sounds.includes('loss'));
+  assert((await lossCount(page)) === 1, `losses after the game: ${await lossCount(page)}`);
+  await page.click('.buttons .review');
+  await page.evaluate(() => (window.__sounds.length = 0));
+  await analyseByBetter(page);
+  await page.waitForTimeout(500);
+  assert((await lossCount(page)) === 1, `losses after the analysis: ${await lossCount(page)}`);
+  const heard = await page.evaluate(() => window.__sounds);
+  assert(!heard.includes('loss') && !heard.includes('win'), `sounds after the analysis: ${heard}`);
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('Zkus to lépe on an old win during a campaign: nobody is defeated', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'desktop', { local: { ...BETTER_LOCAL, 'skm.color': 'w' } });
+  const won = oldGame({ sans: ['e4', 'e5', 'Bc4', 'Nc6', 'Qh5', 'Nf6', 'Qxf7#'], plies: Array(7).fill(null), result: '1-0' });
+  await openSaved(page, url, won);
+  await load(page, url);
+  await startCampaignGame(page);
+  await reopen(page);
+  await analyseByBetter(page);
+  await page.waitForTimeout(500);
+  assert((await savedRecord(page)).startEvalCp !== undefined, 'the analysis was not saved');
+  const campaign = await campaignOf(page);
+  assert(campaign.defeated.length === 0, `defeated: ${campaign.defeated}`);
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+test('Zkus to lépe on an old game with „dva hráči“ switched on: no mode is written, it opens again', async ({ browser, url }) => {
+  const { page, context, errors } = await newPage(browser, 'phone390', { local: { ...BETTER_LOCAL, 'skm.color': 'two' } });
+  await openSaved(page, url, oldGame());
+  await page.click('.better-open');
+  await waitMessage(page, 'Najdi lepší');
+  assert((await savedRecord(page)).mode === undefined, `mode written: ${(await savedRecord(page)).mode}`);
+  await page.click('.better-close');
+  await reopen(page);
+  await page.click('.better-open');
+  await waitMessage(page, 'Najdi lepší');
+  assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+  await context.close();
+});
+
+/** The status, the message and every button are on screen where the app left the page. */
+async function assertPanelInView(page, label) {
+  const read = () =>
+    page.evaluate(() => {
+      const parts = [...document.querySelectorAll('.status, .better-msg, .better-panel button')].map((e) => e.getBoundingClientRect());
+      return { top: Math.min(...parts.map((r) => r.top)), bottom: Math.max(...parts.map((r) => r.bottom)), board: document.querySelector('.board').getBoundingClientRect().top, vh: window.innerHeight, scrollY: window.scrollY };
+    });
+  await page
+    .waitForFunction(() => {
+      const parts = [...document.querySelectorAll('.better-msg, .better-panel button, .board')].map((e) => e.getBoundingClientRect());
+      return parts.every((r) => r.top >= -1 && r.bottom <= window.innerHeight + 1);
+    }, null, { timeout: 5000 })
+    .catch(() => undefined);
+  const r = await read();
+  assert(r.top >= -1 && r.board >= -1 && r.bottom <= r.vh + 1, `${label}: not all on screen ${JSON.stringify(r)}`);
+}
+
+for (const viewport of ['phoneSE', 'phone390']) {
+  test(`Zkus to lépe, ${viewport}: message and buttons visible without scrolling`, async ({ browser, url }) => {
+    const run = async (record, steps, { noEngine = false } = {}) => {
+      const { page, context, errors } = await newPage(browser, viewport, { local: BETTER_LOCAL });
+      if (noEngine) await context.route(ENGINE_WASM, (route) => route.fulfill({ status: 404, body: '' }));
+      await openSaved(page, url, record);
+      // The child has scrolled down to the button.
+      await page.evaluate(() => document.querySelector('.better-open').scrollIntoView({ block: 'end', behavior: 'instant' }));
+      await page.click('.better-open');
+      await steps(page, async (name) => {
+        await assertPanelInView(page, `${viewport} ${name}`);
+        await betterShot(page)(`${viewport}-${name}`);
+      });
+      if (!noEngine) assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+      await context.close();
+    };
+    // Taps without any scrolling of the test's own: the board has moved, they still have to land.
+    const tap = async (page, from, to) => {
+      await clickSquare(page, from);
+      await clickSquare(page, to);
+    };
+    await run(oldGame({ mode: 'two' }), async (page, check) => {
+      await waitMessage(page, 'dva hráči');
+      await check('two-players');
+    });
+    await run(mateGame(), async (page, check) => {
+      await waitMessage(page, 'žádný neuznám');
+      await check('no-engine');
+    }, { noEngine: true });
+    await run(mateGame(), async (page, check) => {
+      await waitMessage(page, 'Najdi lepší');
+      await check('try');
+      await tap(page, 'a1', 'a7');
+      await waitMessage(page, 'Tohle ještě ne');
+      await tap(page, 'a1', 'a6');
+      await waitMessage(page, 'Chceš nápovědu');
+      await check('two-misses');
+      await page.click('.better-hint');
+      await waitMessage(page, 'v kroužku');
+      await tap(page, 'a1', 'a5');
+      await waitMessage(page, 'nebo ti ukážu');
+      await check('hint-miss');
+      await page.click('.better-solution');
+      await waitMessage(page, 'zelená šipka');
+      await check('solution');
+      await page.click('.better-next');
+      await waitMessage(page, 'Hotovo');
+      await check('summary');
+    });
+    await run(mateGame(), async (page, check) => {
+      await waitMessage(page, 'Najdi lepší');
+      await check('try'); // and lets the app's scroll finish before the taps
+      await tap(page, 'b1', 'b8');
+      await waitMessage(page, 'stejně dobrý');
+      await check('equally-good');
+    });
+  });
+}
+
 const devsite = process.argv.includes('--devsite');
 const only = process.argv.slice(2).find((a) => !a.startsWith('--'));
 if (devsite) tests.splice(0, tests.length, ...themeTests);

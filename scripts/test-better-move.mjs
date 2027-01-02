@@ -2,6 +2,7 @@
 // good enough, and the panel of the states without a position. Run: npm run test:better-move
 import './ts-hooks.mjs';
 import assert from 'node:assert/strict';
+import { Chess } from 'chess.js';
 
 const B = await import('../src/better-move.ts');
 const { winningChances } = await import('../src/feedback.ts');
@@ -74,6 +75,24 @@ await test('the threshold: half of the smallest marked mistake', () => {
   assert.equal(B.isAsGood(9999, 900), false); // a mate was there
   assert.equal(B.isAsGood(9999, 9997), true);
   assert.equal(B.isAsGood(9999, 9990), false);
+  assert.equal(B.isAsGood(9998, 900), false); // mate in 3: still to be found
+  assert.equal(B.isAsGood(9997, 900), true); // mate in 4: a clear win is enough
+});
+
+await test('a long mate: moves that clearly win are accepted', async () => {
+  // Black to move, K+P against K; the scores are those of a depth 12 search (one line sees the mate).
+  const startFen = '8/8/4k3/8/8/2K5/5p2/8 b - - 0 1';
+  const after = (san) => {
+    const chess = new Chess(startFen);
+    chess.move(san);
+    return chess.fen().split(' ')[0];
+  };
+  const table = { [after('Kd6')]: -9991, [after('Kf6')]: -627, [after('f1=R')]: -493, [after('Kf7')]: 0 };
+  const judge = (san) => B.judgeAttempt({ startFen, prefix: [], san, gameSan: 'Kd7', bestSan: 'Kd6' }, fake(table));
+  assert.deepEqual(await judge('Kf6'), { good: true, best: false });
+  assert.deepEqual(await judge('f1=R'), { good: true, best: false });
+  assert.deepEqual(await judge('Kf7'), { good: false, best: false });
+  assert.deepEqual(await judge('f1=N'), { good: false, best: false }); // a draw at once
 });
 
 /** A fake engine: scores by the piece placement after the move, from the opponent's side to move. */

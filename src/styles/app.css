@@ -272,6 +272,31 @@ body {
   line-height: 1.35;
 }
 
+/* „Zkus to lépe“ on a phone: board, then the task, the message and its buttons - all without
+   scrolling. The opponent's king and the rest of the panel give up their place. */
+@media (max-width: 899px) {
+  #app.better-mode .spectator-top {
+    display: none;
+  }
+
+  #app.better-mode .panel {
+    gap: 8px;
+  }
+
+  #app.better-mode .status {
+    order: -3;
+    font-size: 0.9rem;
+  }
+
+  #app.better-mode .engine-retry {
+    order: -2;
+  }
+
+  #app.better-mode .better-panel {
+    order: -1;
+  }
+}
+
 /* Endgame position grid (Phase 23): one button per position within a type. */
 .endgame-grid {
   display: flex;

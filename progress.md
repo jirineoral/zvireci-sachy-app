@@ -342,4 +342,4 @@ test:lessons 186, test:ui 17.
 
 ## „Zkus to lépe“ 2027-01-02 (branch `burner/zkus-to-lepe`, NOT merged, NOT deployed)
 - Replay of the player's own `?` / `??` positions from the review (`src/better-move.ts`, README section). test:better-move 10, test:ui 54 + 5, test:lessons 189 green. Waits for an independent review; real phone not tried.
-- Noticed, not changed: `Analyzovat partii` (and so `Zkus to lépe` on a game not analysed yet) calls `onGameRecord` again, which replays the win/loss sound and hands the game to the campaign a second time.
+- After review: analysing an already recorded game only saves it (`onGameAnalysed`), so the campaign and sounds do not count it twice and an old game gets no `mode`; on phones the task, message and buttons sit right under the board; mates longer than 3 moves count like a rook up. test:better-move 11, test:ui 59 + 5.

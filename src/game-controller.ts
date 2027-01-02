@@ -103,8 +103,10 @@ export interface GameControllerOptions {
   onNewGame: (color: Color) => void;
   /** Display names of the two sides for saved games ("kůzlata", "hadi", …). */
   sideNames: () => { white: string; black: string };
-  /** A game just ended (or its analysis finished): persist it. */
+  /** A game just ended: persist it and let it count (campaign, ending, sounds). */
   onGameRecord: (record: GameRecord) => void;
+  /** An already recorded game got its analysis: persist it, nothing else (it must not count twice). */
+  onGameAnalysed: (record: GameRecord) => void;
   /** „Zkus to lépe“ opened (the view brings the board up); a solved position to keep; a judged move. */
   onBetterStart: () => void;
   onBetterProgress: (record: GameRecord) => void;
@@ -927,7 +929,7 @@ export class GameController {
     this.plies = result.plies.map((p) => ({ glyph: p.glyph, betterSan: p.betterSan, evalCp: p.evalCp, bestSan: p.bestSan }));
     if (this.record) {
       this.record = { ...this.record, plies: this.plies, startEvalCp: result.startEvalCp, startBestSan: result.startBestSan };
-      this.options.onGameRecord(this.record);
+      this.options.onGameAnalysed(this.record);
     } else {
       this.record = this.buildRecord();
       this.record.startEvalCp = result.startEvalCp;

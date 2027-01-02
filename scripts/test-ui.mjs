@@ -1548,6 +1548,8 @@ const betterMessage = (page) => page.textContent('.better-msg');
 const waitMessage = (page, part) => page.waitForFunction((p) => document.querySelector('.better-msg')?.textContent.includes(p), part, { timeout: 60000 });
 const arrows = (page) => page.locator('.board svg.cg-shapes line').count();
 const circles = (page) => page.locator('.board svg.cg-shapes circle').count();
+/** Chessground draws shapes in the next animation frame, so the message can be there a moment earlier. */
+const shapeDrawn = (page, tag) => page.waitForFunction((t) => document.querySelectorAll(`.board svg.cg-shapes ${t}`).length === 1, tag, { timeout: 2000 });
 
 /** `UI_SHOTS=<folder>`: a picture of the state, once the pieces and the bubble have settled. */
 const betterShot = (page) => async (name) => {
@@ -1583,10 +1585,12 @@ test('Zkus to lépe, phone 390: an old saved game, analysis, two misses, hint, s
   await shot('03-two-misses');
   await page.click('.better-hint');
   await waitMessage(page, 'v kroužku');
+  await shapeDrawn(page, 'circle').catch(() => undefined);
   assert((await circles(page)) === 1 && (await arrows(page)) === 0, 'the hint is not one circle');
   await shot('04-hint');
   await page.click('.better-solution');
   await waitMessage(page, 'zelená šipka');
+  await shapeDrawn(page, 'line').catch(() => undefined);
   assert((await arrows(page)) === 1, 'no arrow with the solution');
   await shot('05-solution');
   assert((await savedRecord(page)).betterSolved === undefined, 'a shown solution counts as solved');
